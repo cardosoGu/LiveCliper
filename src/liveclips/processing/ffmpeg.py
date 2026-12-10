@@ -7,7 +7,8 @@ import re
 from pathlib import Path
 
 from ..ai.verdict import FaceCam
-from .layout import CAM_H, GAME_H, Layout, podcast_layout, split_layout
+from .layout import (CAM_H, GAME_H, CamOnly, Layout, cam_only_layout, effective_layout,
+                     podcast_layout, split_layout)
 from .subtitles import anchor_ass
 
 log = logging.getLogger(__name__)
@@ -188,6 +189,23 @@ def _blur_chain(label_in: str, label_out: str, height: int) -> str:
             f"fade=t=out:st={HOLD_END}:d={TITLE_END - HOLD_END:.1f}:alpha=1[{label_out}]")
 
 
+def _tail(parts: list[str], credit: str, subs: str | None, title: str | None,
+          extra_ass: list[str] | None) -> str:
+    """Final comum dos grafos: crédito, legenda, título e camadas extras sobre `[base]`."""
+    parts.append(f"[base]drawtext=fontfile={FONT}:text='{credit}':fontcolor=white@0.9:"
+                 "fontsize=34:x=(w-text_w)/2:y=h-110:box=1:boxcolor=black@0.45:"
+                 "boxborderw=10[cred]")
+    last = "cred"
+    layers = [("subs", subs), ("ttl", title)]
+    layers += [(f"x{i}", p) for i, p in enumerate(extra_ass or [])]
+    for name, path in layers:
+        if path:
+            parts.append(f"[{last}]subtitles=filename='{path}'[{name}]")
+            last = name
+    parts.append(f"[{last}]null[v]")
+    return ";".join(parts)
+
+
 def split_filter(lay: Layout, credit: str, subs: str | None, title: str | None,
                  extra_ass: list[str] | None = None) -> str:
     """Grafo do vertical final. `subs`, `title` e `extra_ass` são caminhos de arquivos .ass
@@ -210,36 +228,44 @@ def split_filter(lay: Layout, credit: str, subs: str | None, title: str | None,
                       "[fa][blur]overlay=0:0:eof_action=pass[base]"]
         else:
             parts.append("[full]null[base]")
-    parts.append(f"[base]drawtext=fontfile={FONT}:text='{credit}':fontcolor=white@0.9:"
-                 "fontsize=34:x=(w-text_w)/2:y=h-110:box=1:boxcolor=black@0.45:"
-                 "boxborderw=10[cred]")
-    last = "cred"
-    layers = [("subs", subs), ("ttl", title)]
-    layers += [(f"x{i}", p) for i, p in enumerate(extra_ass or [])]
-    for name, path in layers:
-        if path:
-            parts.append(f"[{last}]subtitles=filename='{path}'[{name}]")
-            last = name
-    parts.append(f"[{last}]null[v]")
-    return ";".join(parts)
+    return _tail(parts, credit, subs, title, extra_ass)
+
+
+def cam_only_filter(lay: CamOnly, credit: str, subs: str | None, title: str | None,
+                    extra_ass: list[str] | None = None) -> str:
+    """Só a webcam: ampliada para 1080 de largura, centrada sobre o quadro desfocado e escurecido."""
+    head = ["[0:v]split=2[b0][c0]",
+            "[b0]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
+            "boxblur=40:4,colorchannelmixer=rr=0.55:gg=0.55:bb=0.55[bg]",
+            f"[c0]{lay.cam.crop()},scale=1080:-2,setsar=1[cam]",
+            "[bg][cam]overlay=0:(H-h)/2,fps=30[base]"]
+    return _tail(head, credit, subs, title, extra_ass)
 
 
 async def render_split(src: Path, dst: Path, credit: str, subs_path: Path | None,
                        title: str, facecam: FaceCam | None, *,
                        series: tuple[int, int] | None = None, layout: str = "game",
-                       subject: FaceCam | None = None) -> Path:
+                       subject: FaceCam | None = None,
+                       screen_relevant: bool | None = None) -> Path:
     """Vertical final: webcam em cima e jogo embaixo (ou jogo em tela cheia sem webcam),
     legenda na emenda, crédito no rodapé e título-gancho animado com desfoque."""
     src_w, src_h = await probe_dimensions(src)
-    lay = (podcast_layout(src_w, src_h, subject) if layout == "podcast"
+    mode = effective_layout(layout, facecam, screen_relevant)
+    cam_only = (cam_only_layout(src_w, src_h, facecam)
+                if mode == "cam_only" and facecam is not None else None)
+    if mode == "cam_only" and cam_only is None:
+        mode = "game"  # webcam pequena demais para ampliar sem borrar
+    lay = (podcast_layout(src_w, src_h, subject) if mode == "podcast"
            else split_layout(src_w, src_h, facecam))
+    caption_y = cam_only.caption_y if cam_only else lay.caption_y
+    title_y = cam_only.title_y if cam_only else lay.title_y
     subs = None
     if subs_path and Path(subs_path).exists():
         subs = dst.with_name("subs_final.ass")
         subs.write_text(anchor_ass(Path(subs_path).read_text(encoding="utf-8"),
-                                   540, lay.caption_y), encoding="utf-8")
+                                   540, caption_y), encoding="utf-8")
     ttl = None
-    ass = title_ass(title, lay.title_y) if title else None
+    ass = title_ass(title, title_y) if title else None
     if ass:
         ttl = dst.with_name("title.ass")
         ttl.write_text(ass, encoding="utf-8")
@@ -249,8 +275,9 @@ async def render_split(src: Path, dst: Path, credit: str, subs_path: Path | None
         ser.write_text(series_ass(series[0], series[1], await probe_duration(src)),
                        encoding="utf-8")
         extra.append(ser.as_posix())
-    graph = split_filter(lay, credit, subs.as_posix() if subs else None,
-                         ttl.as_posix() if ttl else None, extra_ass=extra)
+    paths = (subs.as_posix() if subs else None, ttl.as_posix() if ttl else None)
+    graph = (cam_only_filter(cam_only, credit, *paths, extra_ass=extra) if cam_only
+             else split_filter(lay, credit, *paths, extra_ass=extra))
     await run(
         "ffmpeg", "-y", "-i", str(src), "-filter_complex", graph,
         "-map", "[v]", "-map", "0:a?",
@@ -263,12 +290,14 @@ async def render_split(src: Path, dst: Path, credit: str, subs_path: Path | None
 async def render_final(src: Path, dst: Path, credit: str, subs_path: Path | None,
                        title: str, facecam: FaceCam | None, *,
                        series: tuple[int, int] | None = None, layout: str = "game",
-                       subject: FaceCam | None = None) -> Path:
+                       subject: FaceCam | None = None,
+                       screen_relevant: bool | None = None) -> Path:
     """Render dos clipes aprovados. Se a tela dividida falhar, cai no layout antigo
     (jogo no centro com fundo desfocado) para não perder o clipe."""
     try:
         return await render_split(src, dst, credit, subs_path, title, facecam,
-                                  series=series, layout=layout, subject=subject)
+                                  series=series, layout=layout, subject=subject,
+                                  screen_relevant=screen_relevant)
     except MediaError as e:
         log.warning("render dividido falhou, usando o layout simples: %s", e)
         return await render_vertical(src, dst, credit, subs_path)

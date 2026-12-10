@@ -1,6 +1,6 @@
 from liveclips.ai.verdict import FaceCam
-from liveclips.processing.layout import (CAM_H, GAME_H, Rect, cam_crop, effective_layout,
-                                         game_crop, split_layout)
+from liveclips.processing.layout import (CAM_H, GAME_H, Rect, cam_crop, cam_only_layout,
+                                         effective_layout, game_crop, split_layout)
 
 
 def overlaps(r: Rect, fc: FaceCam, w: int, h: int) -> bool:
@@ -90,3 +90,15 @@ def test_effective_layout_decision_table():
     assert effective_layout("game", None, True) == "game"
     assert effective_layout("podcast", fc, None) == "podcast"   # veredito antigo: como antes
     assert effective_layout("game", fc, None) == "game"
+
+
+def test_cam_only_adds_padding_and_stays_inside_the_frame():
+    fc = FaceCam(x=0.0, y=0.05, w=0.3, h=0.4)  # 576 px de largura em 1920x1080
+    lay = cam_only_layout(1920, 1080, fc)
+    assert lay is not None and inside(lay.cam, 1920, 1080)
+    assert lay.cam.w >= 576 and lay.cam.x == 0
+    assert lay.cam.w % 2 == 0 and lay.cam.h % 2 == 0
+
+
+def test_cam_only_gives_up_on_tiny_webcams():
+    assert cam_only_layout(1920, 1080, FaceCam(x=0.0, y=0.0, w=0.1, h=0.1)) is None  # 192 px

@@ -186,3 +186,14 @@ async def test_cleanup_loop_reads_protected_in_the_loop_thread(tmp_path: Path):
     await asyncio.sleep(0.2)
     task.cancel()
     assert seen and seen[0] == main
+
+
+def test_cam_only_filter_blurs_background_and_centers_the_cam():
+    from liveclips.ai.verdict import FaceCam
+    from liveclips.processing.ffmpeg import cam_only_filter
+    from liveclips.processing.layout import cam_only_layout
+
+    lay = cam_only_layout(1920, 1080, FaceCam(x=0.0, y=0.05, w=0.3, h=0.4))
+    g = cam_only_filter(lay, "twitch.tv/a", "/w/subs_final.ass", "/w/title.ass")
+    assert "boxblur" in g and "overlay=0:(H-h)/2" in g and lay.cam.crop() in g
+    assert g.count("subtitles=") == 2 and g.endswith("[v]")

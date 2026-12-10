@@ -107,6 +107,29 @@ def podcast_layout(src_w: int, src_h: int, subject: FaceCam | None) -> Layout:
     return Layout(None, game, FULL_CAPTION_Y, CANVAS_H // 6, CANVAS_H // 3)
 
 
+MIN_CAM_WIDTH_PX = 400  # webcam mais estreita que isso ficaria borrada ampliada para 1080
+CAM_ONLY_PAD = 0.06     # respiro em volta da webcam
+
+
+@dataclass(frozen=True)
+class CamOnly:
+    cam: Rect        # recorte da webcam (com respiro) no vídeo original
+    caption_y: int
+    title_y: int
+
+
+def cam_only_layout(src_w: int, src_h: int, fc: FaceCam) -> CamOnly | None:
+    """Só a webcam, ampliada até 1080 de largura. None se a webcam for pequena demais."""
+    px, py, pw, ph = facecam_pixels(fc, src_w, src_h)
+    if pw < MIN_CAM_WIDTH_PX:
+        return None
+    padx, pady = pw * CAM_ONLY_PAD, ph * CAM_ONLY_PAD
+    x0, y0 = max(0.0, px - padx), max(0.0, py - pady)
+    x1, y1 = min(float(src_w), px + pw + padx), min(float(src_h), py + ph + pady)
+    rect = Rect(int(x0) // 2 * 2, int(y0) // 2 * 2, _even(x1 - x0), _even(y1 - y0))
+    return CamOnly(rect, FULL_CAPTION_Y, CANVAS_H // 6)
+
+
 def effective_layout(layout: str, facecam: FaceCam | None, screen_relevant: bool | None) -> str:
     """Enquadramento final a partir do veredito da IA.
     Webcam separada: tela relevante → "game" (webcam em cima, tela embaixo); irrelevante → "cam_only".
