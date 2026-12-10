@@ -35,10 +35,19 @@ class FakeTwitch:
 async def test_recorded_video():
     s = await resolve_source(meta(), now_ts=0, max_s=4 * H)
     assert (s.url, s.live, s.start, s.end, s.note) == (meta().url, False, 0, 600.0, "")
-    with pytest.raises(SourceError, match="longo demais"):
-        await resolve_source(meta(duration=5 * H), now_ts=0, max_s=4 * H)
     with pytest.raises(SourceError, match="duração"):
         await resolve_source(meta(duration=0), now_ts=0, max_s=4 * H)
+
+
+async def test_long_recorded_video_picks_window_with_most_peaks():
+    import numpy as np
+    score = np.zeros(int(6 * H))
+    score[int(4.5 * H):int(4.5 * H) + 600] = 0.9  # picos entre 4h30 e 4h40
+    s = await resolve_source(meta(duration=6 * H), now_ts=0, max_s=4 * H, score=score)
+    assert s.end - s.start == 4 * H and s.start <= 4.5 * H and s.end >= 4.5 * H + 600
+    assert 0 <= s.start <= 2 * H and "mais picos" in s.note
+    sem = await resolve_source(meta(duration=5 * H), now_ts=0, max_s=4 * H)
+    assert (sem.start, sem.end) == (0, 4 * H) and "do começo" in sem.note
 
 
 async def test_youtube_live_from_start_until_now():

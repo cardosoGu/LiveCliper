@@ -175,9 +175,13 @@ class OnDemandRunner:
             return meta, Source(meta.url, False, 0.0, meta.duration)
         await self._progress(job, "meta", "🔎 lendo o vídeo…")
         meta = await self.ops.probe(job["url"])
+        max_s = self.cfg.ondemand_max_hours * 3600
+        score = None
+        if not meta.is_live and meta.duration > max_s:
+            score = await self._long_video_score(job, work, meta)
         try:
-            source = await resolve_source(meta, self.now_fn().timestamp(),
-                                          self.cfg.ondemand_max_hours * 3600, self.twitch)
+            source = await resolve_source(meta, self.now_fn().timestamp(), max_s, self.twitch,
+                                          score=score)
         except SourceError as e:
             raise JobFailed(str(e)) from e
         path.write_text(json.dumps({"meta": asdict(meta), "source": asdict(source)},
@@ -186,6 +190,15 @@ class OnDemandRunner:
         if source.note:
             await self._progress(job, "meta", source.note)
         return meta, source
+
+    async def _long_video_score(self, job, work, meta):
+        """Pontuação por segundo (mais repetidos + chat) para escolher a janela de um vídeo longo."""
+        await self._progress(job, "meta", "🔎 vídeo longo: procurando o trecho com mais picos…")
+        n = int(meta.duration)
+        chat = (await self.ops.fetch_chat(job["url"], work) if meta.platform == "youtube" else [])
+        score = signals.combine({"heatmap": signals.heatmap_signal(meta.heatmap, n),
+                                 "chat": signals.chat_signal(chat, n)})
+        return score if score.size else None
 
     async def _audio(self, job, work, meta, source):
         path = work / "audio.mp3"
@@ -218,10 +231,16 @@ class OnDemandRunner:
         # chat e heatmap são do vídeo inteiro e só existem em gravações
         chat = (await self.ops.fetch_chat(job["url"], work)
                 if meta.platform == "youtube" and not meta.is_live else [])
-        whole = source.start == 0 and not source.live
+        # vídeo gravado: heatmap e chat são do vídeo inteiro; recorta a janela processada
+        recorded = not source.live and not meta.is_live
+        off, span = int(source.start), int(source.end - source.start)
+        heat = signals.heatmap_signal(meta.heatmap, int(meta.duration)) if recorded else None
+        if heat is not None:
+            heat = heat[off:off + span]
+        chat = [t - off for t in chat if off <= t < off + span] if recorded else chat
         score = signals.combine({
             "loudness": signals.loudness_signal(rms) if rms.size else None,
-            "heatmap": signals.heatmap_signal(meta.heatmap, n) if whole else None,
+            "heatmap": heat,
             "chat": signals.chat_signal(chat, n),
         })
         np.save(score_path, score)

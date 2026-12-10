@@ -150,13 +150,13 @@ async def test_groq_busy_waits_and_keeps_files(db, tmp_path):
     assert "Groq" in notes.progress[-1][1]
 
 
-async def test_too_long_recorded_video_is_refused(db, tmp_path):
+async def test_too_long_recorded_video_is_cut_to_a_window(db, tmp_path):
     long = VideoMeta("u", "Longo", "c", "youtube", 5 * 3600.0, False, None, "x")
     r2, notes2, _ = make(db, tmp_path, meta=long)
     jid2 = r2.enqueue("u", "", None, None)
     await r2.process(db.get_job(jid2))
-    assert db.get_job(jid2)["state"] == "failed" and "4 h" in notes2.finished[-1][2]
-    assert not (tmp_path / "jobs" / str(jid2)).exists()  # arquivos do job apagados
+    assert db.get_job(jid2)["state"] != "failed"
+    assert any("só 4 h" in p[1] for p in notes2.progress)
 
 
 async def test_youtube_live_is_cut_from_start_until_now(db, tmp_path):

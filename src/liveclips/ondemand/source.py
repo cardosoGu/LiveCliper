@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import httpx
+import numpy as np
 from urllib.parse import urlparse
 
 from ..core.timeutil import parse_iso
@@ -34,7 +35,23 @@ def _live_window(elapsed: float, max_s: float) -> tuple[float, str]:
                    f"({fmt_time(start)} → {fmt_time(elapsed)})")
 
 
-async def resolve_source(meta: VideoMeta, now_ts: float, max_s: float, twitch=None) -> Source:
+def best_window(score: np.ndarray | None, duration: float, max_s: float) -> float:
+    """Início (s) da janela de `max_s` com mais picos; sem sinal, pega o começo do vídeo."""
+    n, w = int(duration), int(max_s)
+    if score is None or score.size == 0 or n <= w:
+        return 0.0
+    peaks = np.where(score[:n] > 0.5, score[:n], 0.0)  # só os picos contam, não o ruído
+    csum = np.concatenate(([0.0], np.cumsum(peaks)))
+    last = min(n, csum.size - 1)
+    if last <= w:
+        return 0.0
+    sums = csum[w:last + 1] - csum[:last + 1 - w]
+    start = float(np.argmax(sums))
+    return min(start, duration - max_s)
+
+
+async def resolve_source(meta: VideoMeta, now_ts: float, max_s: float, twitch=None,
+                         score: np.ndarray | None = None) -> Source:
     if not meta.is_live:
         if meta.duration <= 0:
             if meta.live_status in ("is_upcoming", "post_live"):
@@ -42,7 +59,12 @@ async def resolve_source(meta: VideoMeta, now_ts: float, max_s: float, twitch=No
                                   "novo em alguns minutos")
             raise SourceError("não consegui ler a duração do vídeo")
         if meta.duration > max_s:
-            raise SourceError(f"vídeo longo demais (máximo {max_s / 3600:g} h)")
+            start = best_window(score, meta.duration, max_s)
+            how = "com mais picos" if score is not None and score.size else "do começo"
+            return Source(meta.url, False, start, start + max_s,
+                          f"✂️ vídeo com {fmt_time(meta.duration)}: vou cortar só {max_s / 3600:g} h, "
+                          f"o trecho {how} ({fmt_time(start)} → {fmt_time(start + max_s)}). "
+                          f"Para o resto, mande o link de novo")
         return Source(meta.url, False, 0.0, meta.duration)
     if meta.platform == "youtube":
         if meta.live_start is None:
