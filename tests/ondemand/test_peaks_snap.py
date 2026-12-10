@@ -29,7 +29,7 @@ def test_ends_sentence_ignores_ellipsis():
 
 def test_snap_lands_on_sentence_edges_without_cutting_words():
     words = make_words()
-    clip = snap_clip(words, peak=40.0, start=27.3, end=55.2)
+    clip = snap_clip(words, peak=40.0, start=31.3, end=55.2)
     assert clip is not None
     s, e = clip
     starts = {w["start"] for w in words}
@@ -96,3 +96,24 @@ def test_story_mode_keeps_the_wide_window():
     words = make_words(n_sentences=60)
     s, e = snap_clip(words, peak=90.0, start=40.0, end=150.0, tight=False, max_len=116.0)
     assert e - s > 65.0
+
+
+def _assert_sentence_aligned(words, s, e):
+    assert s in {w["start"] for w in words} and e in {w["end"] for w in words}
+    assert ends_sentence(next(w for w in words if w["end"] == e)["word"])
+
+
+def test_tight_never_drops_short_windows_below_the_floor():
+    words = make_words(n_sentences=60)
+    for peak, start, end in [(40.0, 31.3, 55.2), (48.0, 40.0, 70.0), (110.4, 101.0, 120.0)]:
+        clip = snap_clip(words, peak=peak, start=start, end=end)
+        assert clip is not None, (peak, start, end)
+        s, e = clip
+        assert 15.0 <= e - s <= 35.0 and s <= peak - 6.0 and e >= peak + 3.0
+        _assert_sentence_aligned(words, s, e)
+
+
+def test_tight_floor_gives_up_when_no_end_reaches_min_len():
+    words = make_words(n_sentences=60)
+    assert snap_clip(words, peak=40.0, start=36.0, end=45.0) is None  # nem +3 s cobre 15 s
+

@@ -70,7 +70,7 @@ def make(db, tmp_path, meta=None, topics_exc=None, calls=None, topic=None):
         calls.append("topics")
         if topics_exc:
             raise topics_exc
-        return [topic or Topic(peak=40.0, start=26.0, end=60.0, why="boa")]
+        return [topic or Topic(peak=40.0, start=30.0, end=60.0, why="boa")]
 
     async def probe_dims(path):
         return 1920, 1080

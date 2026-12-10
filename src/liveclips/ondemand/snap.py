@@ -83,6 +83,7 @@ def snap_clip(words: list[dict], peak: float, start: float, end: float,
     if not words:
         return None
     search = SEARCH_TIGHT if tight else SEARCH
+    orig_end = end
     if tight:  # a IA costuma abrir a janela demais: fica só gatilho + reação
         start = max(start, peak - MAX_PRE_ROLL)
         end = min(end, peak + MAX_POST_ROLL)
@@ -96,6 +97,11 @@ def snap_clip(words: list[dict], peak: float, start: float, end: float,
         e = _nearest([w["end"] for w in words], end, e_lo, end + search)
     if s is None or e is None:
         return None
+    if tight and e - s < MIN_LEN:  # o recorte curto ficou pequeno: estende o fim até o piso
+        longer = [b for b in ends if s + MIN_LEN <= b <= min(orig_end + search, s + max_len)]
+        if not longer:
+            return None
+        e = longer[0]
     if e - s > max_len:  # o maior trecho ≤ max_len que ainda contém o pico
         pairs = [(a, b) for a in starts if s <= a <= s_hi
                  for b in ends if e_lo <= b <= e and b - a <= max_len]
