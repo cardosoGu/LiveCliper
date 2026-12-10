@@ -9,8 +9,8 @@ from ..ai.taste import taste_block
 from ..ai.text import ask_json
 from .snap import MIN_POST_ROLL, MIN_PRE_ROLL, sentences
 
-WINDOW_BEFORE = 150
-WINDOW_AFTER = 90
+WINDOW_BEFORE = 90
+WINDOW_AFTER = 45
 
 TOPICS_PROMPT = """Você é editor de cortes de um perfil brasileiro de clipes (Reels, TikTok, Shorts).
 Abaixo estão trechos da transcrição de um vídeo, um por PICO de interesse (risada, chat
@@ -20,15 +20,16 @@ Para CADA pico, decida se ali tem um corte que prende quem rola o feed:
 - manter=true só se houver um momento claro: o streamer se dando mal (é alvo do chat, de uma
   doação, da IA ou de outro streamer e reage), treta, reação forte a algo inesperado, frase
   marcante ou uma história engraçada. Piada interna da comunidade vale se o setup aparece no trecho;
-- inicio e fim em SEGUNDOS desde o começo do vídeo: a janela da HISTÓRIA COMPLETA do momento.
-  O pico (chat/risada) quase sempre vem DEPOIS do gatilho: volte no texto até achar o que
-  provocou a reação (a fala da IA, do chat ou da doação, a pergunta, o erro) e COMECE nela, para
-  quem assiste entender sem contexto. Termine só depois da resposta/explosão/reação final e do
-  último comentário que fecha a piada. Não existe duração fixa: é a que a história pedir (de
-  uns 15 s a mais de 1 minuto), sem enrolação, sem tempo morto e sem trecho que não faça falta.
-  NUNCA inclua minutos de espera antes do momento;
-- historia=true apenas quando o momento é uma narrativa longa (bem mais de 1 minuto), contada em
-  etapas, com virada no fim; aí a janela pode chegar a ~2 min. Na dúvida, historia=false;
+- inicio e fim em SEGUNDOS desde o começo do vídeo: o corte MAIS CURTO que ainda conta a história
+  inteira. O pico (chat/risada) quase sempre vem DEPOIS do gatilho: volte no texto até achar o que
+  provocou a reação (a fala de outra pessoa, da IA, do chat ou da doação, a pergunta, o erro) e
+  COMECE nela, mesmo que a parte mais engraçada venha depois. Nunca corte o gatilho; corte só o
+  tempo morto antes dele. Termine logo depois da reação final e do último comentário que fecha a
+  piada, sem deixar o momento "respirar". O que dá para tirar sem perder o entendimento, fica de
+  fora. A maioria dos cortes fica entre 20 e 45 s; o máximo é 60 s;
+- historia=true apenas quando é uma narrativa contada em etapas (vários acontecimentos em
+  sequência, com virada no fim), nunca para um momento que se arrasta; aí a janela pode chegar a
+  ~2 min. Na dúvida, historia=false;
 - motivo: 1 frase.
 Responda só o JSON pedido, com um item por pico (campo "pico" = número do pico).
 

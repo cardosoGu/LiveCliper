@@ -3,7 +3,8 @@ import pytest
 from liveclips.ai.evaluator import AIUnavailable
 from liveclips.ai.text import ask_json
 from liveclips.core.config import load_settings
-from liveclips.ondemand.topics import (TopicCut, TopicsAnswer, build_topics_prompt,
+from liveclips.ondemand import topics as topics_mod
+from liveclips.ondemand.topics import (TOPICS_PROMPT, TopicCut, TopicsAnswer, build_topics_prompt,
                                        choose_topics, fmt_time, parse_topics)
 
 WORDS = [{"word": "olha.", "start": 100.0, "end": 100.5},
@@ -76,7 +77,24 @@ def test_prompt_asks_for_the_whole_story_without_a_fixed_duration():
     assert "ASSUNTO COMPLETO" not in p and "historia" in p
     assert "15 a 35 s" not in p and "Alvo:" not in p        # sem duração-alvo
     assert "DEPOIS do gatilho" in p                          # o pico vem depois do que causou a reação
-    assert "não existe duração fixa" in p.lower()
+    assert "mais curto" in TOPICS_PROMPT.lower()
+
+
+def test_text_window_is_ninety_before_and_fortyfive_after():
+    assert (topics_mod.WINDOW_BEFORE, topics_mod.WINDOW_AFTER) == (90, 45)
+
+
+def test_prompt_asks_for_the_shortest_complete_cut_and_restricts_story_mode():
+    p = topics_mod.TOPICS_PROMPT
+    assert "mais curto" in p.lower() and "gatilho" in p.lower()
+    assert "Nunca corte o gatilho" in p
+    assert "60 s" in p
+    assert "etapas" in p and "se arrasta" in p
+
+
+def test_general_prompts_never_name_a_streamer():
+    for name in ("El Gato", "Grok", "Claude", "craude", "rato", "Xerex", "Sherex"):
+        assert name not in topics_mod.TOPICS_PROMPT
 
 
 def test_prompt_without_context_is_identical_to_the_default():
