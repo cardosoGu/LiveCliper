@@ -43,6 +43,13 @@ CREATE TABLE IF NOT EXISTS feedback (
   ai_score REAL, ai_reason TEXT NOT NULL DEFAULT '', transcript TEXT NOT NULL DEFAULT '',
   note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS streamers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL, handles TEXT NOT NULL DEFAULT '',
+  humor TEXT NOT NULL DEFAULT '', rivals TEXT NOT NULL DEFAULT '',
+  avoid TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
 """
 
 _COLS = [
@@ -262,6 +269,49 @@ class DB:
             "SELECT * FROM feedback WHERE decision=? ORDER BY note = '', id DESC LIMIT ?",
             (decision, limit)).fetchall()
         return [dict(r) for r in rows]
+
+    # --- streamers (contexto do canal para a IA) -------------------------
+    _STREAMER_FIELDS = ("name", "handles", "humor", "rivals", "avoid")
+
+    def add_streamer(self, **f) -> int:
+        now = utcnow().isoformat()
+        cur = self.conn.execute(
+            "INSERT INTO streamers (name, handles, humor, rivals, avoid, created_at, updated_at)"
+            " VALUES (?,?,?,?,?,?,?)",
+            (f["name"], f.get("handles", ""), f.get("humor", ""), f.get("rivals", ""),
+             f.get("avoid", ""), now, now))
+        self.conn.commit()
+        return cur.lastrowid
+
+    def update_streamer(self, sid: int, **f) -> None:
+        cols = [k for k in f if k in self._STREAMER_FIELDS]
+        if not cols:
+            return
+        sets = ", ".join(f"{k}=?" for k in cols)
+        self.conn.execute(f"UPDATE streamers SET {sets}, updated_at=? WHERE id=?",
+                          [*(f[k] for k in cols), utcnow().isoformat(), sid])
+        self.conn.commit()
+
+    def delete_streamer(self, sid: int) -> None:
+        self.conn.execute("DELETE FROM streamers WHERE id=?", (sid,))
+        self.conn.commit()
+
+    def get_streamer(self, sid: int) -> dict | None:
+        row = self.conn.execute("SELECT * FROM streamers WHERE id=?", (sid,)).fetchone()
+        return dict(row) if row else None
+
+    def list_streamers(self) -> list[dict]:
+        rows = self.conn.execute("SELECT * FROM streamers ORDER BY name COLLATE NOCASE").fetchall()
+        return [dict(r) for r in rows]
+
+    def find_streamer(self, keys: list[str]) -> dict | None:
+        wanted = {k for k in keys if k}
+        if not wanted:
+            return None
+        for s in self.list_streamers():  # poucos cadastros: comparar em Python basta
+            if wanted & set(s["handles"].split("\n")):
+                return s
+        return None
 
     def record_publication(self, candidate_id: int, platform: str, post_id: str,
                            url: str, at: datetime) -> None:
