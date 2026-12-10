@@ -23,6 +23,8 @@ def face_boxes(video: Path, samples: int = SAMPLES) -> list[list[Box]]:
         total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
         det = cv2.CascadeClassifier(
             cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+        if det.empty():
+            raise RuntimeError("cascade de rosto não carregou")
         out: list[list[Box]] = []
         for k in range(samples):
             cap.set(cv2.CAP_PROP_POS_FRAMES, int(total * (k + 0.5) / samples))
@@ -53,8 +55,11 @@ async def face_in_crop(video: Path, crop: Rect, min_share: float = MIN_SHARE) ->
     """False só quando há rostos no vídeo e (quase) nenhum cai dentro do recorte."""
     try:
         frames = await asyncio.to_thread(face_boxes, video)
-    except Exception as e:  # sem OpenCV, vídeo ilegível…: confia na IA
-        log.info("checagem de rosto indisponível: %s", e)
+    except ImportError as e:
+        log.info("checagem de rosto indisponível (sem OpenCV): %s", e)
+        return True
+    except Exception:  # vídeo ilegível, detector quebrado…: confia na IA, mas avisa
+        log.warning("checagem de rosto falhou; confiando na IA", exc_info=True)
         return True
     share = share_inside(frames, crop)
     if share is not None and share < min_share:

@@ -1,4 +1,7 @@
+import logging
 from pathlib import Path
+
+import pytest
 
 from liveclips.processing import faces
 from liveclips.processing.layout import Rect
@@ -26,3 +29,20 @@ async def test_no_face_or_detector_failure_trusts_the_ai(monkeypatch):
 
     monkeypatch.setattr(faces, "face_boxes", boom)
     assert await faces.face_in_crop(Path("x.mp4"), CROP) is True
+
+
+async def test_unexpected_detector_error_warns_and_trusts_the_ai(monkeypatch, caplog):
+    def boom(v, samples=4):
+        raise AttributeError("detector quebrado")
+
+    monkeypatch.setattr(faces, "face_boxes", boom)
+    with caplog.at_level(logging.WARNING, logger=faces.log.name):
+        assert await faces.face_in_crop(Path("x.mp4"), CROP) is True
+    assert any(r.levelno == logging.WARNING for r in caplog.records)
+
+
+def test_opencv_cascade_is_available():
+    cv2 = pytest.importorskip("cv2")
+    assert hasattr(cv2, "CascadeClassifier")
+    det = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+    assert not det.empty()
