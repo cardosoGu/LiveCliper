@@ -13,7 +13,7 @@ def test_state_reflects_runtime(db):
     panel, rt = make(db)
     s = panel.state()
     assert not s.paused
-    assert s.min_score == 6.0
+    assert s.min_score == 7.0
     assert ("youtube", True, False) in s.platforms and ("tiktok", True, True) in s.platforms
     assert "Automático" not in s.text and "2 aguardando" in s.text
 
