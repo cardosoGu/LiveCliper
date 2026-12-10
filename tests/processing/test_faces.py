@@ -20,6 +20,15 @@ async def test_face_outside_the_crop_is_rejected(monkeypatch):
     assert await faces.face_in_crop(Path("x.mp4"), CROP) is False
 
 
+async def test_one_face_inside_the_crop_is_enough_even_if_game_characters_outvote_it(monkeypatch):
+    """Caso real (#2479): o rosto dele só é achado em 1 de 4 quadros e o personagem do jogo
+    (rosto de verdade para o detector) aparece nos outros: não pode virar "tela cheia"."""
+    frames = [[(150, 100, 60, 60)], [(900, 100, 60, 60)], [(900, 100, 60, 60), (800, 300, 60, 60)],
+              [(900, 100, 60, 60)]]
+    monkeypatch.setattr(faces, "face_boxes", lambda v, samples=faces.SAMPLES: frames)
+    assert await faces.face_in_crop(Path("x.mp4"), CROP) is True
+
+
 async def test_no_face_or_detector_failure_trusts_the_ai(monkeypatch):
     monkeypatch.setattr(faces, "face_boxes", lambda v, samples=4: [[]] * 4)
     assert await faces.face_in_crop(Path("x.mp4"), CROP) is True

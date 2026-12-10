@@ -10,8 +10,10 @@ from .layout import Rect
 log = logging.getLogger(__name__)
 
 Box = tuple[int, int, int, int]  # x, y, w, h em pixels do vídeo original
-SAMPLES = 4
-MIN_SHARE = 0.5  # metade dos quadros (com rosto) precisa ter um rosto dentro do recorte
+SAMPLES = 10
+# Basta UM quadro com rosto dentro do recorte. O detector perde o streamer (fone, cabeça baixa,
+# câmera pequena) e acha "rostos" de personagens do jogo: exigir maioria jogava fora recortes certos.
+MIN_SHARE = 0.01
 
 
 def face_boxes(video: Path, samples: int = SAMPLES) -> list[list[Box]]:
@@ -33,7 +35,7 @@ def face_boxes(video: Path, samples: int = SAMPLES) -> list[list[Box]]:
                 out.append([])
                 continue
             gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            found = det.detectMultiScale(gray, 1.1, 5, minSize=(60, 60))
+            found = det.detectMultiScale(gray, 1.1, 5, minSize=(60, 60))  # mais frouxo = rostos falsos
             out.append([tuple(int(v) for v in f) for f in found])
         return out
     finally:
