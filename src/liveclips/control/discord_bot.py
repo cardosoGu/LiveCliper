@@ -15,7 +15,7 @@ from ..core.models import State
 from .approval import ApprovalDesk, approval_custom_id, parse_custom_id
 from .channels import ensure_channels
 from .monitor import Monitor
-from .panel import PLATFORM_LABEL as PANEL_LABEL, SCORE_OPTIONS, Panel, PanelState
+from .panel import PLATFORM_LABEL as PANEL_LABEL, SCORE_OPTIONS, TOP_OPTIONS, Panel, PanelState
 from .streamers import StreamerDesk
 
 log = logging.getLogger(__name__)
@@ -41,6 +41,10 @@ def build_panel_view(s: PanelState) -> discord.ui.View:
         custom_id="panel:score", row=1,
         options=[discord.SelectOption(label=f"nota mínima {v}", value=str(v),
                                       default=float(v) == s.min_score) for v in SCORE_OPTIONS]))
+    view.add_item(discord.ui.Select(
+        custom_id="panel:topn", row=2,
+        options=[discord.SelectOption(label=f"até {v} clipes por live", value=str(v),
+                                      default=v == s.top_n) for v in TOP_OPTIONS]))
     return view
 
 
@@ -84,6 +88,19 @@ def streamer_actions_view(sid: int) -> discord.ui.View:
 
 DISMISS_THREAD_ID = "job:dismiss"
 CANCEL_JOB_PREFIX = "job:cancel:"
+RESERVE_JOB_PREFIX = "job:reserve:"
+
+
+def finished_view(job_id: int, reserve: int) -> discord.ui.View:
+    view = discord.ui.View(timeout=None)
+    if reserve:
+        view.add_item(discord.ui.Button(label=f"📦 Ver reserva ({reserve})",
+                                        style=discord.ButtonStyle.primary,
+                                        custom_id=f"{RESERVE_JOB_PREFIX}{job_id}"))
+    view.add_item(discord.ui.Button(label="Entendi (apagar thread)",
+                                    style=discord.ButtonStyle.secondary,
+                                    custom_id=DISMISS_THREAD_ID))
+    return view
 
 
 def cancel_view(job_id: int) -> discord.ui.View:
@@ -350,6 +367,17 @@ class DiscordBot:
                 msg = f"Erro: {e}"
             await interaction.followup.send(msg[:2000], ephemeral=True)
             return
+        if custom_id.startswith(RESERVE_JOB_PREFIX):
+            await interaction.response.defer(ephemeral=True)
+            try:
+                msg = (self.ondemand.release_reserve(
+                    int(custom_id.removeprefix(RESERVE_JOB_PREFIX)))
+                    if self.ondemand is not None else "Sob demanda indisponível.")
+            except Exception as e:
+                log.exception("liberar reserva falhou")
+                msg = f"Erro: {e}"
+            await interaction.followup.send(msg[:2000], ephemeral=True)
+            return
         if custom_id.startswith("streamer:") and self.streamers is not None:
             await self._streamer_action(interaction, custom_id)
             return
@@ -603,10 +631,9 @@ class DiscordJobNotifier:
                         await thread.edit(archived=False)
                     except Exception:
                         pass
-            view = discord.ui.View(timeout=None)
-            view.add_item(discord.ui.Button(label="Entendi (apagar thread)",
-                                            style=discord.ButtonStyle.secondary,
-                                            custom_id=DISMISS_THREAD_ID))
+            reserve = len({c.series_id or c.id for c in self.bot.db.job_candidates(job["id"])
+                           if c.state is State.RESERVE})
+            view = finished_view(job["id"], reserve)
             await self.progress(job, ("✅ " if ok else "❌ ") + text, view=view)
         except Exception as e:  # o aviso na thread não pode impedir a troca da reação
             log.warning("status final do job %s não editado: %s", job.get("id"), e)

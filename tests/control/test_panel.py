@@ -41,3 +41,11 @@ async def test_bad_values_are_explained(db):
     assert "Ação desconhecida" in await panel.handle("explode", [])
     assert "Ação desconhecida" in await panel.handle("auto", [])
     assert "inválid" in (await panel.handle("score", ["muito"])).lower()
+
+
+async def test_top_n_is_shown_and_changed(db):
+    panel, rt = make(db)
+    assert panel.state().top_n == 5 and "5 por live" in panel.state().text
+    assert "8" in await panel.handle("topn", ["8"])
+    assert rt.top_n() == 8
+    assert "inválid" in (await panel.handle("topn", ["0"])).lower()

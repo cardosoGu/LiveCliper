@@ -7,6 +7,7 @@ from typing import Callable
 from .runtime import PLATFORMS, RuntimeSettings
 
 SCORE_OPTIONS = (5, 6, 7, 8, 9)
+TOP_OPTIONS = (3, 5, 8, 10)
 PLATFORM_LABEL = {"instagram": "Reels", "youtube": "Shorts", "tiktok": "TikTok"}
 
 
@@ -15,6 +16,7 @@ class PanelState:
     text: str
     paused: bool
     min_score: float
+    top_n: int
     platforms: list[tuple[str, bool, bool]]  # (nome, ligada, configurada)
 
 
@@ -32,11 +34,11 @@ class Panel:
         lines = [
             "## 🎛️ Painel Live Clips",
             f"Publicação: {'⏸️ pausada' if rt.paused() else '▶️ ativa'} · "
-            f"plataformas: {', '.join(on) or 'nenhuma'} · nota mínima {rt.min_score():g}",
+            f"plataformas: {', '.join(on) or 'nenhuma'} · nota mínima {rt.min_score():g} · até {rt.top_n()} por live",
             *self.status_lines(),
         ]
         return PanelState(text="\n".join(lines), paused=rt.paused(),
-                          min_score=rt.min_score(),
+                          min_score=rt.min_score(), top_n=rt.top_n(),
                           platforms=platforms)
 
     async def handle(self, action: str, values: list[str]) -> str:
@@ -48,6 +50,9 @@ class Panel:
             if action == "score":
                 rt.set_min_score(float(values[0]))
                 return f"🎯 Nota mínima: {rt.min_score():g}"
+            if action == "topn":
+                rt.set_top_n(int(values[0]))
+                return f"🏆 Clipes por live: {rt.top_n()}"
             if action.startswith("plat-"):
                 name = action.removeprefix("plat-")
                 if name not in PLATFORMS:
