@@ -137,6 +137,43 @@ async def test_render_split_real_ffmpeg(tmp_path: Path, with_cam):
     assert len(await extract_frames(out, tmp_path / "f", 4)) == 4
 
 
+# Os testes de render real só rodam onde há FFmpeg (a imagem Docker). A imagem não tem pytest
+# e o .dockerignore exclui tests/, então rode assim (workdir da imagem: /app):
+#   docker compose run --rm -v ./tests:/app/tests app sh -c \
+#     "pip install pytest pytest-asyncio && python -m pytest tests/processing/test_media.py -v"
+async def _real_render(tmp_path: Path, size: str, **kwargs):
+    from liveclips.processing.ffmpeg import render_split
+
+    src = tmp_path / "in.mp4"
+    await run("ffmpeg", "-y", "-f", "lavfi", "-i", f"testsrc=duration=8:size={size}:rate=30",
+              "-f", "lavfi", "-i", "sine=duration=8", "-shortest", str(src))
+    subs = tmp_path / "subs.ass"
+    subs.write_text(cues_to_ass(build_cues([{"word": "olha", "start": 0.5, "end": 1.0}]),
+                                1920, 1080), encoding="utf-8")
+    fc = kwargs.pop("facecam", None)
+    out = await render_split(src, tmp_path / "final.mp4", "twitch.tv/teste", subs,
+                             "Ele vai conseguir?", fc, **kwargs)
+    dims = await run("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                     "stream=width,height", "-of", "csv=p=0", str(out))
+    assert dims.strip() == "1080,1920"
+    assert 7.5 < await probe_duration(out) < 8.5
+    return out
+
+
+@needs_ffmpeg
+async def test_render_split_real_ffmpeg_cam_only(tmp_path: Path):
+    from liveclips.ai.verdict import FaceCam
+
+    # webcam de 0.3 * 1920 = 576 px de largura (>= 400): amplia sobre fundo desfocado
+    await _real_render(tmp_path, "1920x1080",
+                       facecam=FaceCam(x=0.0, y=0.05, w=0.3, h=0.4), screen_relevant=False)
+
+
+@needs_ffmpeg
+async def test_render_split_real_ffmpeg_series_badge(tmp_path: Path):
+    await _real_render(tmp_path, "1920x1080", series=(1, 2))
+
+
 def test_cleanup_keeps_protected_dirs(tmp_path: Path):
     keep, drop = tmp_path / "1", tmp_path / "2"
     keep.mkdir()

@@ -1203,9 +1203,10 @@ Veja o nome do serviço em `docker-compose.yml` (`app`). Reconstrua e rode:
 
 ```bash
 docker compose build app
-docker compose run --rm app python -m pytest tests/processing/test_media.py -v
+docker compose run --rm -v ./tests:/app/tests app sh -c "pip install pytest pytest-asyncio && python -m pytest tests/processing/test_media.py -v"
 ```
-Expected: `test_render_split_real_ffmpeg` roda (não fica `skipped`) e passa.
+(A imagem não tem pytest e o `.dockerignore` exclui `tests/`: por isso o volume e o `pip install`. O workdir da imagem é `/app`.)
+Expected: `test_render_split_real_ffmpeg` (e as variantes `_cam_only` e `_series_badge`) rodam (não fica `skipped`) e passa.
 
 - [ ] **Step 4: Olhar o resultado**
 
