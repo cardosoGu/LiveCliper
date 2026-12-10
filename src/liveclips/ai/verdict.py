@@ -95,6 +95,10 @@ def valid_subject(fc: FaceCam | None) -> FaceCam | None:
     return FaceCam(x=x, y=y, w=w, h=h)
 
 
+PLATFORM_TAGS = frozenset({"#twitch", "#twitchbr", "#youtube", "#youtubebr", "#kick",
+                           "#kickbr", "#tiktok", "#tiktokbr"})
+
+
 def parse_verdict(text: str) -> Verdict:
     try:
         v = Verdict.model_validate_json(text)
@@ -102,7 +106,8 @@ def parse_verdict(text: str) -> Verdict:
         raise VerdictError(str(e)) from e
     v.score = max(0.0, min(10.0, v.score))
     tags = [h.strip() for h in v.hashtags if h.strip()]
-    v.hashtags = [h if h.startswith("#") else f"#{h}" for h in tags][:8]
+    tags = [h if h.startswith("#") else f"#{h}" for h in tags]
+    v.hashtags = [h for h in tags if h.lower() not in PLATFORM_TAGS][:8]
     v.facecam = valid_facecam(v.facecam)
     v.subject = valid_subject(v.subject)
     if v.layout not in ("game", "podcast"):

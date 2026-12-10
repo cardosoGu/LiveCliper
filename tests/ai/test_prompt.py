@@ -54,3 +54,28 @@ def test_build_prompt_puts_channel_context_before_taste():
     p = build_prompt({"channel": "elgato"}, "GOSTO DO ADMIN — x", "CONTEXTO DO CANAL — El Gato")
     assert p.index("CONTEXTO DO CANAL") < p.index("GOSTO DO ADMIN")
     assert "CONTEXTO DO CANAL" not in build_prompt({"channel": "elgato"})
+
+
+def test_general_prompt_never_names_a_streamer():
+    for name in ("El Gato", "Grok", "Claude", "craude", "rato", "Xerex", "Sherex", "8 mil prints"):
+        assert name not in SYSTEM_PROMPT
+
+
+def test_score_criteria_and_ruler_are_explicit():
+    p = SYSTEM_PROMPT
+    assert "Sobe a nota" in p and "Desce a nota" in p
+    assert "consequência" in p and "detalhe concreto" in p
+    assert "45 s sem acontecer nada novo" in p
+    assert "frase solta" in p
+    assert "Régua" in p
+
+
+def test_hashtags_and_speaker_rules():
+    p = SYSTEM_PROMPT
+    assert "NÃO use hashtag de plataforma" in p
+    assert "não invente quem disse o quê" in p.lower()
+
+
+def test_screen_relevant_example_is_generic():
+    assert "conversa com a IA)" not in SYSTEM_PROMPT
+    assert "quando é o assunto do clipe" in SYSTEM_PROMPT

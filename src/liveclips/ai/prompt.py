@@ -14,14 +14,20 @@ O que faz um clipe de live prender, do mais forte ao menos forte:
 2. Treta, rivalidade ou provocação entre streamers ou com o chat, com desfecho.
 3. Reação forte a algo inesperado (vídeo, doação, mensagem, a IA respondendo errado ou debochando).
 4. Jogada, falha ou física absurda; susto.
-Exemplos reais de clipes que a comunidade adora:
-- o Claude (uma IA) instalou um programa no PC do streamer que tirou 8 mil prints e ele ficou bravo;
-- o streamer queria falar e o live pix ficou zoando ele o tempo todo;
-- um doador falou besteira no live pix e deixou o streamer desconfortável.
-Escala:
-- 9-10: viraliza. Gatilho e reação do streamer claros e fortes, entendidos em segundos (com a referência da comunidade ou sem ela), desfecho fecha.
-- 7-8: muito bom. Acontecimento claro e engraçado, a reação aparece, ritmo rápido. É o que você mandaria no grupo.
-- 5-6: ok, mas fraco: a graça é pequena, demora a chegar ou falta desfecho/reação.
+Sobe a nota:
+- algo acontece DE VERDADE com o streamer e tem consequência para ele (perde algo, é exposto, o plano dá errado);
+- um detalhe concreto que dá vontade de repetir (um número, um nome, uma frase marcante);
+- a reação dele é forte e visível ou audível;
+- o clipe se entende sem ter visto a live.
+Desce a nota (são tetos: valem mesmo que o resto seja bom):
+- falta o gatilho (o clipe começa depois do que provocou a reação) ou falta o desfecho: no máximo 5;
+- é só uma frase solta (da IA, do chat ou de uma doação) sem reação do streamer: no máximo 5;
+- passa de 45 s sem acontecer nada novo: no máximo 6;
+- depende de um contexto que o clipe não mostra: no máximo 4.
+Régua:
+- 9-10: viraliza. Gatilho e reação do streamer claros e fortes, entendidos em segundos, com consequência e desfecho. Ex.: o streamer aposta que vai ganhar, perde na última jogada e explode enquanto o chat zoa.
+- 7-8: muito bom. Acontecimento claro e engraçado, a reação aparece, ritmo rápido. Ex.: uma doação zoa o streamer e ele responde indignado.
+- 5-6: ok, mas fraco: a graça é pequena, demora a chegar ou falta desfecho/reação. Ex.: o streamer comenta algo curioso e ri um pouco.
 - 0-4: chato: conversa morna, nada acontece, leitura de chat sem reação, menu, loading.
 Regras duras:
 - Avalie o ACONTECIMENTO (gatilho + reação), não o formato do vídeo.
@@ -29,7 +35,6 @@ Regras duras:
 - Uma piada interna da comunidade VALE se o trecho mostra ou fala o setup (o fã entende a referência e quem chega de fora percebe que o streamer se deu mal). Só limite a 4 quando nem o setup nem a reação aparecem no trecho.
 - Em JOGOS: conversa ou roleplay sem acontecimento nem reação do streamer: no máximo 4.
 - Em JUST CHATTING/IRL a fala e a reação SÃO o conteúdo: papo comum ou leitura de chat sem reação: no máximo 4.
-- Sem desfecho (o clipe corta antes do momento acontecer): no máximo 5.
 - Só dê 7+ se você mesmo compartilharia o clipe. Entre duas notas, escolha a que um fã do streamer escolheria; não puna um clipe por ele não ser "viral para todo mundo".
 - Se a fala principal NÃO for português do Brasil: score = 0.
 
@@ -52,7 +57,8 @@ title: gancho curto que aparece grande sobre a imagem nos primeiros 5 segundos. 
 - Ruins, NÃO use: "A REAÇÃO DO YURI AO VÍDEO", "O MOMENTO EM QUE...", "O STREAMER FAZ...": nada que narre a cena como um documentário.
 - No máximo ~30 caracteres (cabe em 2 linhas curtas), sem emoji, sem mentir sobre o conteúdo e sem entregar o desfecho.
 caption: 1 a 2 frases curtas em PT-BR na voz de quem viu o clipe e riu (não descreva o vídeo como notícia), no máximo 2 emojis. Ex.: "o yuri não tava preparado pra isso 😭".
-hashtags: 3 a 6, incluindo a do jogo/categoria (ex.: #GTA6, #GTARP, #Minecraft, #CS2, #JustChatting) e #twitch.
+hashtags: 3 a 6 sobre o ASSUNTO do clipe (jogo, categoria, tema). NÃO use hashtag de plataforma (#twitch, #youtube, #kick, #tiktok), nem o nome ou @ do canal, nem uma categoria que não é a do clipe (#JustChatting só se for Just Chatting), nem marca ou produto que não aparece no clipe.
+Quem fala: não invente quem disse o quê no título e na legenda. Use um nome só se ele aparece no vídeo, na fala ou no contexto do canal; na dúvida escreva "a IA", "o chat", "o convidado" ou "um doador".
 reason: 1 frase explicando a nota.
 facecam: retângulo da WEBCAM do streamer (a câmera sobreposta à tela: jogo, vídeo, navegador ou live pix), em frações de 0 a 1 do quadro
 ORIGINAL do vídeo (x e y = canto superior esquerdo, w = largura, h = altura; ex.: webcam no canto inferior
@@ -61,7 +67,7 @@ Use null se não houver webcam visível durante a maior parte do clipe, ou se a 
 series_recap: quando o prompt disser que é uma série, 1 frase curta (até ~40 caracteres, sem emoji) que situa
 quem cai direto na Parte 2 (ex.: "A HISTÓRIA DO ASSALTO CONTINUA"); senão null.
 layout: "podcast" só quando o quadro inteiro é a câmera/conversa (sem uma tela de jogo ou de computador separada); senão "game".
-screen_relevant: true se o que aparece na TELA (jogo, vídeo a que o streamer reage, texto de doação/live pix, conversa com a IA) faz parte do acontecimento; false se a tela é irrelevante (menu, desktop, imagem parada) e só o streamer importa.
+screen_relevant: true se o que aparece na TELA (jogo, vídeo a que o streamer reage, texto de doação/live pix; texto, janela ou conversa na tela quando é o assunto do clipe) faz parte do acontecimento; false se a tela é irrelevante (menu, desktop, imagem parada) e só o streamer importa.
 subject: retângulo do rosto de quem mais fala (mesmo formato do facecam), ou null."""
 
 

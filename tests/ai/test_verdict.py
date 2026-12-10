@@ -43,3 +43,11 @@ def test_screen_relevant_defaults_to_none_for_old_verdicts():
 def test_schema_has_screen_relevant():
     assert "screen_relevant" in VERDICT_SCHEMA["properties"]
     assert "screen_relevant" in VERDICT_SCHEMA["required"]
+
+
+def test_platform_hashtags_are_dropped():
+    raw = ('{"score": 8, "safe": true, "reason": "r", "title": "t", "caption": "c", '
+           '"hashtags": ["#twitch", "TwitchBR", "#YouTube", "#Minecraft", "#humor"], '
+           '"facecam": null, "series_recap": null, "subject": null, "layout": "game", '
+           '"screen_relevant": null}')
+    assert parse_verdict(raw).hashtags == ["#Minecraft", "#humor"]

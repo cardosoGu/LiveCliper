@@ -154,3 +154,11 @@ def test_build_caption_series_part():
     assert text.startswith("(2/3) Titulo")
     assert "Veja todas as partes no perfil." in text
     assert "Veja todas" not in build_caption(v, "twitch", "gaules")
+
+
+def test_caption_drops_the_channel_hashtag():
+    from liveclips.ai.verdict import Verdict
+    v = Verdict(score=8, safe=True, reason="r", title="T", caption="c",
+                hashtags=["#CanalX", "#Minecraft"])
+    text = build_caption(v, "youtube", "@CanalX")
+    assert "#CanalX" not in text and "#Minecraft" in text

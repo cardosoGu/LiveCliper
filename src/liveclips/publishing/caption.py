@@ -16,7 +16,8 @@ def series_title(title: str, part: int | None, parts: int | None) -> str:
 def build_caption(verdict: Verdict, platform: str, channel: str, max_len: int = 2200,
                   part: int | None = None, parts: int | None = None) -> str:
     credit = f"🎥 Créditos: {credit_text(platform, channel)}"
-    tags = " ".join(verdict.hashtags)
+    own = "#" + channel.lstrip("@").replace(" ", "").lower()
+    tags = " ".join(h for h in verdict.hashtags if h.lower() != own)
     title = series_title(verdict.title, part, parts)
     body = verdict.caption
     if part and parts:
