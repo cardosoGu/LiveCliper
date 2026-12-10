@@ -54,6 +54,9 @@ def build_platforms_view(s: PanelState) -> discord.ui.View:
     return view
 
 
+DISMISS_THREAD_ID = "job:dismiss"
+
+
 class DiscordBot:
     def __init__(self, token: str, channel_id: int, admin_user_id: int, db: DB,
                  channel_ids: dict[str, int] | None = None):
@@ -228,6 +231,15 @@ class DiscordBot:
             await interaction.response.send_message("Só o admin pode usar isso.",
                                                     ephemeral=True)
             return
+        if custom_id == DISMISS_THREAD_ID:
+            await interaction.response.defer()
+            try:
+                await interaction.channel.delete()
+            except discord.Forbidden:  # sem "Gerenciar Tópicos": arquiva
+                await interaction.channel.edit(archived=True)
+            except discord.HTTPException as e:
+                log.warning("thread não removida: %s", e)
+            return
         if custom_id.startswith("panel:") and self.panel is not None:
             action = custom_id.removeprefix("panel:")
             await interaction.response.defer(ephemeral=True, thinking=True)
@@ -394,7 +406,7 @@ class DiscordJobNotifier:
         return (self.bot.client.get_channel(channel_id)
                 or await self.bot.client.fetch_channel(channel_id))
 
-    async def progress(self, job, text):
+    async def progress(self, job, text, view=None):
         if not job.get("thread_id") or not job.get("status_message_id"):
             return
         if self._last.get(job["id"]) == text:
@@ -402,7 +414,7 @@ class DiscordJobNotifier:
         await asyncio.wait_for(self.bot._ready.wait(), timeout=120)
         thread = await self._channel(job["thread_id"])
         msg = await thread.fetch_message(job["status_message_id"])
-        await msg.edit(content=text[:2000])
+        await msg.edit(content=text[:2000], **({"view": view} if view else {}))
         self._last[job["id"]] = text
 
     async def finished(self, job, ok, text):
@@ -414,7 +426,11 @@ class DiscordJobNotifier:
                         await thread.edit(archived=False)
                     except Exception:
                         pass
-            await self.progress(job, ("✅ " if ok else "❌ ") + text)
+            view = discord.ui.View(timeout=None)
+            view.add_item(discord.ui.Button(label="Entendi (apagar thread)",
+                                            style=discord.ButtonStyle.secondary,
+                                            custom_id=DISMISS_THREAD_ID))
+            await self.progress(job, ("✅ " if ok else "❌ ") + text, view=view)
         except Exception as e:  # o aviso na thread não pode impedir a troca da reação
             log.warning("status final do job %s não editado: %s", job.get("id"), e)
         if job.get("channel_id") and job.get("message_id"):
