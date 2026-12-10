@@ -1,6 +1,6 @@
 from liveclips.ai.verdict import FaceCam
-from liveclips.processing.layout import (CAM_H, GAME_H, Rect, cam_crop, game_crop,
-                                         split_layout)
+from liveclips.processing.layout import (CAM_H, GAME_H, Rect, cam_crop, effective_layout,
+                                         game_crop, split_layout)
 
 
 def overlaps(r: Rect, fc: FaceCam, w: int, h: int) -> bool:
@@ -80,3 +80,13 @@ def test_podcast_layout_subject_on_the_edge_is_clamped():
     right = podcast_layout(1920, 1080, FaceCam(x=0.9, y=0.2, w=0.1, h=0.3))
     assert left.game.x == 0
     assert right.game.x + right.game.w == 1920
+
+
+def test_effective_layout_decision_table():
+    fc = FaceCam(x=0.0, y=0.05, w=0.3, h=0.4)
+    assert effective_layout("podcast", fc, True) == "game"      # reação a vídeo/live pix: tela vale
+    assert effective_layout("game", fc, False) == "cam_only"    # tela irrelevante: só a câmera
+    assert effective_layout("podcast", None, False) == "podcast"
+    assert effective_layout("game", None, True) == "game"
+    assert effective_layout("podcast", fc, None) == "podcast"   # veredito antigo: como antes
+    assert effective_layout("game", fc, None) == "game"

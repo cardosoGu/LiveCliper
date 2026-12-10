@@ -27,6 +27,7 @@ class Verdict(BaseModel):
     series_recap: str | None = None
     subject: FaceCam | None = None  # rosto de quem mais fala (layout podcast)
     layout: str = "game"  # "game" | "podcast"
+    screen_relevant: bool | None = None  # a tela (jogo, vídeo, doação, IA) faz parte do acontecimento?
 
 
 _FACECAM_SCHEMA = {
@@ -49,9 +50,10 @@ VERDICT_SCHEMA = {
         "series_recap": {"type": ["string", "null"]},
         "subject": {"anyOf": [_FACECAM_SCHEMA, {"type": "null"}]},
         "layout": {"type": "string", "enum": ["game", "podcast"]},
+        "screen_relevant": {"anyOf": [{"type": "boolean"}, {"type": "null"}]},
     },
     "required": ["score", "safe", "reason", "title", "caption", "hashtags", "facecam",
-                 "series_recap", "subject", "layout"],
+                 "series_recap", "subject", "layout", "screen_relevant"],
     "additionalProperties": False,
 }
 

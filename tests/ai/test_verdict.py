@@ -33,3 +33,13 @@ def test_prompt_mentions_series():
             "parts": 3, "transcript": "oi"}
     assert "3 partes" in build_prompt(meta)
     assert "partes" not in build_prompt({**meta, "parts": None})
+
+
+def test_screen_relevant_defaults_to_none_for_old_verdicts():
+    assert parse_verdict(json.dumps(BASE)).screen_relevant is None
+    assert parse_verdict(json.dumps({**BASE, "screen_relevant": False})).screen_relevant is False
+
+
+def test_schema_has_screen_relevant():
+    assert "screen_relevant" in VERDICT_SCHEMA["properties"]
+    assert "screen_relevant" in VERDICT_SCHEMA["required"]

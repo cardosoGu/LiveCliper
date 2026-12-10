@@ -60,7 +60,8 @@ Use null se não houver webcam visível durante a maior parte do clipe, ou se a 
 inteiro (Just Chatting/IRL sem jogo na tela).
 series_recap: quando o prompt disser que é uma série, 1 frase curta (até ~40 caracteres, sem emoji) que situa
 quem cai direto na Parte 2 (ex.: "A HISTÓRIA DO ASSALTO CONTINUA"); senão null.
-layout: "podcast" quando não há jogo na tela (conversa, podcast, Just Chatting, IRL); senão "game".
+layout: "podcast" só quando o quadro inteiro é a câmera/conversa (sem uma tela de jogo ou de computador separada); senão "game".
+screen_relevant: true se o que aparece na TELA (jogo, vídeo a que o streamer reage, texto de doação/live pix, conversa com a IA) faz parte do acontecimento; false se a tela é irrelevante (menu, desktop, imagem parada) e só o streamer importa.
 subject: retângulo do rosto de quem mais fala (mesmo formato do facecam), ou null."""
 
 

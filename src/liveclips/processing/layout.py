@@ -105,3 +105,15 @@ def podcast_layout(src_w: int, src_h: int, subject: FaceCam | None) -> Layout:
     cx = (subject.x + subject.w / 2) * src_w if subject else src_w / 2
     game = _fit((0, 0, src_w, src_h), CANVAS_W / CANVAS_H, cx, src_h / 2)
     return Layout(None, game, FULL_CAPTION_Y, CANVAS_H // 6, CANVAS_H // 3)
+
+
+def effective_layout(layout: str, facecam: FaceCam | None, screen_relevant: bool | None) -> str:
+    """Enquadramento final a partir do veredito da IA.
+    Webcam separada: tela relevante → "game" (webcam em cima, tela embaixo); irrelevante → "cam_only".
+    Sem webcam separada: "podcast" (a câmera é o quadro) ou "game" (tela cheia).
+    `screen_relevant=None` (veredito antigo) mantém o comportamento de antes."""
+    if screen_relevant is None:
+        return layout
+    if facecam is not None:
+        return "game" if screen_relevant else "cam_only"
+    return "podcast" if layout == "podcast" else "game"
