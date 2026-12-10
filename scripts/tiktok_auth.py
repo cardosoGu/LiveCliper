@@ -1,7 +1,7 @@
 """Obtém o refresh token do TikTok (faz o login OAuth uma vez).
 
 Uso (com o .env carregado):
-    uv run --env-file .env python scripts/tiktok_auth.py --redirect-uri https://SEU_REDIRECT
+    yarn tiktok --redirect-uri https://SEU_REDIRECT   (ou TIKTOK_REDIRECT_URI no .env)
 
 O script mostra uma URL. Abra no navegador, entre na conta do TikTok e autorize.
 Depois o navegador vai para o redirect (a página pode dar erro; tudo bem) e a barra de
@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 import secrets
 import sys
 from pathlib import Path
@@ -32,12 +33,16 @@ ENV_PATH = Path(".env")
 
 async def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--redirect-uri", required=True,
-                    help="exatamente a URL de redirect cadastrada no app do TikTok")
+    ap.add_argument("--redirect-uri", default=os.environ.get("TIKTOK_REDIRECT_URI", ""),
+                    help="exatamente a URL de redirect cadastrada no app do TikTok "
+                         "(ou TIKTOK_REDIRECT_URI no .env)")
     ap.add_argument("--scope", default=DEFAULT_SCOPE, help="scopes separados por vírgula")
     ap.add_argument("--env-file", default=str(ENV_PATH), help="arquivo .env a atualizar")
     args = ap.parse_args()
 
+    if not args.redirect_uri:
+        print("Informe --redirect-uri ou TIKTOK_REDIRECT_URI no .env.", file=sys.stderr)
+        return 1
     cfg = load_settings()
     if not cfg.tiktok_client_key or not cfg.tiktok_client_secret:
         print("Faltam TIKTOK_CLIENT_KEY e TIKTOK_CLIENT_SECRET no .env.", file=sys.stderr)

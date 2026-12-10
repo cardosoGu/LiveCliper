@@ -15,6 +15,9 @@ Abra o `.env` e preencha as chaves. O mínimo para rodar o fluxo de aprovação 
 Nota: as plataformas ligadas são controladas pelo `/plataforma` no Discord; `DRY_RUN=1` só faz todas começarem desligadas.
 
 ## 3. Subir
+Atalho: `yarn dev` (sobe o docker e mostra os logs). Outros: `yarn stop`, `yarn logs`, `yarn restart`, `yarn test`.
+
+Ou direto:
 ```bash
 docker compose up -d --build
 ```
@@ -56,6 +59,7 @@ Só para cortar live em andamento da Twitch: em <https://dev.twitch.tv/console/a
 
 ### TikTok / YouTube
 Ficam em `off` até as auditorias saírem. Depois, configure as chaves e mude o modo para `public`.
+Refresh tokens: `yarn tiktok` (com `TIKTOK_REDIRECT_URI` no `.env`, ou `yarn tiktok --redirect-uri URL`) e `yarn youtube` (precisam de `*_CLIENT_*` no `.env`).
 O TikTok também aceita `TIKTOK_MODE=draft`: o vídeo vai como rascunho no app do TikTok (precisa do scope `video.upload`).
 
 ## 5. Aprovação e calibração

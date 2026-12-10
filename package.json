@@ -1,0 +1,17 @@
+{
+  "name": "liveclips",
+  "private": true,
+  "description": "Atalhos de comandos do liveclips (o app em si é Python, não usa node).",
+  "scripts": {
+    "dev": "docker compose up -d --build && docker compose logs -f app",
+    "up": "docker compose up -d --build",
+    "stop": "docker compose down",
+    "restart": "docker compose restart app",
+    "logs": "docker compose logs -f app",
+    "ps": "docker compose ps",
+    "tiktok": "uv run --env-file .env python scripts/tiktok_auth.py",
+    "youtube": "uv run --env-file .env python scripts/youtube_auth.py",
+    "calibrate": "uv run --env-file .env python scripts/calibrate_ai.py",
+    "test": "uv run pytest -q"
+  }
+}
