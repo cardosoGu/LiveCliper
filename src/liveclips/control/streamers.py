@@ -26,9 +26,9 @@ class StreamerDesk:
         return keys
 
     def handles_text(self, streamer: dict) -> str:
-        """O que aparece no formulário de edição (sem a chave do nome, que é automática)."""
-        own = channel_key(streamer["name"])
-        return "\n".join(k for k in streamer["handles"].split("\n") if k and k != own)
+        """O que aparece no formulário de edição: todas as chaves guardadas. A chave do nome
+        volta a ser somada ao salvar (keys_from deduplica), então mostrá-la é inofensivo."""
+        return "\n".join(k for k in streamer["handles"].split("\n") if k)
 
     def save(self, name: str, handles_text: str, humor: str, rivals: str, avoid: str,
              streamer_id: int | None = None) -> str:
@@ -45,11 +45,18 @@ class StreamerDesk:
                       avoid=(avoid or "").strip()[:LIMITS["avoid"]])
         if streamer_id is None:
             self.db.add_streamer(**fields)
-            return f"✅ {name} cadastrado."
+            return f"✅ {name} cadastrado." + self._handle_warning(name, keys)
         if self.db.get_streamer(streamer_id) is None:
             return "Esse streamer não existe mais."
         self.db.update_streamer(streamer_id, **fields)
-        return f"✅ {name} atualizado."
+        return f"✅ {name} atualizado." + self._handle_warning(name, keys)
+
+    @staticmethod
+    def _handle_warning(name: str, keys: list[str]) -> str:
+        if keys == [channel_key(name)]:
+            return (" ⚠️ sem @handle ou link do canal, a IA só reconhece o canal se o nome for "
+                    "igual ao handle.")
+        return ""
 
     def remove(self, streamer_id: int) -> str:
         s = self.db.get_streamer(streamer_id)
@@ -63,6 +70,14 @@ class StreamerDesk:
         head = "## 🎭 Streamers cadastrados"
         if not streamers:
             return head + "\nNenhum ainda. Cadastre o primeiro com o botão abaixo."
-        lines = [f"- **{s['name']}** ({', '.join(k for k in s['handles'].split(chr(10)) if k)})"
-                 for s in streamers]
-        return head + "\n" + "\n".join(lines) + "\nA IA usa esse contexto ao avaliar os cortes do canal."
+        footer = "A IA usa esse contexto ao avaliar os cortes do canal."
+        text, shown = head, 0
+        for s in streamers:
+            line = f"- **{s['name']}** ({', '.join(k for k in s['handles'].split(chr(10)) if k)})"
+            if len(text) + len(line) + 1 >= 1850:
+                break
+            text += "\n" + line
+            shown += 1
+        if shown < len(streamers):
+            text += f"\n… e mais {len(streamers) - shown}"
+        return text + "\n" + footer

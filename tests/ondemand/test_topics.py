@@ -76,6 +76,12 @@ def test_prompt_asks_for_the_event_window_not_the_whole_subject():
     assert "ASSUNTO COMPLETO" not in p and "15 a 35 s" in p and "historia" in p
 
 
+def test_prompt_without_context_is_identical_to_the_default():
+    p = build_topics_prompt("t", WORDS, [110], "x")
+    assert p == build_topics_prompt("t", WORDS, [110], "x", context="")
+    assert "CONTEXTO DO CANAL" not in p
+
+
 def test_topics_prompt_includes_channel_context_before_taste():
     p = build_topics_prompt("t", WORDS, [110], "", taste="GOSTO DO ADMIN — x",
                             context="CONTEXTO DO CANAL — El Gato")

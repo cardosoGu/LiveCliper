@@ -1,6 +1,8 @@
+from unittest.mock import AsyncMock, MagicMock
+
 from liveclips.control.channels import CHANNELS
 from liveclips.control.discord_bot import (STREAMER_ADD_ID, STREAMER_PICK_ID,
-                                           build_streamers_view, streamer_actions_view)
+                                           StreamerModal, build_streamers_view, streamer_actions_view)
 
 
 def streamers(n):
@@ -26,3 +28,19 @@ def test_actions_view_has_edit_and_remove_for_that_streamer():
 
 def test_streamers_channel_is_created_with_the_others():
     assert "streamers" in CHANNELS
+
+
+async def test_refresh_failure_after_a_good_save_is_not_reported_as_save_error():
+    desk = MagicMock()
+    desk.handles_text.return_value = ""
+    desk.save.return_value = "✅ X cadastrado."
+    refresh = AsyncMock(side_effect=RuntimeError("boom"))
+    modal = StreamerModal(desk, refresh)
+    for f in (modal.name_in, modal.handles_in, modal.humor_in, modal.rivals_in, modal.avoid_in):
+        f._value = "x"
+    interaction = MagicMock()
+    interaction.response.defer = AsyncMock()
+    interaction.followup.send = AsyncMock()
+    await modal.on_submit(interaction)
+    sent = interaction.followup.send.call_args.args[0]
+    assert "cadastrado" in sent and "lista não atualizada" in sent and "Erro" not in sent

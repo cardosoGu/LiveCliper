@@ -5,6 +5,7 @@ from liveclips.ai.streamers import BLOCK_CAP, channel_key, streamer_block
 
 @pytest.mark.parametrize("text,key", [
     ("@ElGato", "elgato"),
+    ("https://www.youtube.com/@Gaul%C3%AAs", "gaulês"),
     ("ElGato", "elgato"),
     ("https://www.youtube.com/@ElGato/live", "elgato"),
     ("youtube.com/channel/UCabc123", "channel/ucabc123"),

@@ -119,6 +119,7 @@ class DiscordBot:
         self.streamers: StreamerDesk | None = None
         self._ready = asyncio.Event()
         self._channel: discord.abc.Messageable | None = None
+        self._streamers_lock = asyncio.Lock()  # duas atualizações postariam a mensagem 2x
         self._panel_lock = asyncio.Lock()  # refresh_panel concorrente duplicaria a mensagem
         self._warned_no_channel: set[str] = set()
         self.ondemand = None
@@ -178,9 +179,10 @@ class DiscordBot:
         if self.streamers is None:
             return
         await asyncio.wait_for(self._ready.wait(), timeout=120)
-        await self._panel_message("streamers:message_id", self.streamers.list_text(),
-                                  build_streamers_view(self.db.list_streamers()),
-                                  channel_name="streamers")
+        async with self._streamers_lock:
+            await self._panel_message("streamers:message_id", self.streamers.list_text(),
+                                      build_streamers_view(self.db.list_streamers()),
+                                      channel_name="streamers")
 
     async def _streamer_action(self, interaction: discord.Interaction, custom_id: str) -> None:
         desk = self.streamers
@@ -208,7 +210,11 @@ class DiscordBot:
             return
         if custom_id.startswith(STREAMER_DEL_PREFIX):
             await interaction.response.defer(ephemeral=True)
-            msg = desk.remove(int(custom_id.removeprefix(STREAMER_DEL_PREFIX)))
+            try:
+                msg = desk.remove(int(custom_id.removeprefix(STREAMER_DEL_PREFIX)))
+            except Exception as e:
+                log.exception("remover o streamer falhou")
+                msg = f"Erro: {e}"
             try:
                 await self.refresh_streamers()
             except Exception:
@@ -482,20 +488,20 @@ class StreamerModal(discord.ui.Modal, title="Streamer"):
         self.desk, self.refresh, self.streamer = desk, refresh, streamer
         s = streamer or {}
         para = discord.TextStyle.paragraph
-        self.name_in = discord.ui.TextInput(label="Nome", default=s.get("name", ""),
+        self.name_in = discord.ui.TextInput(label="Nome", default=s.get("name", "")[:80],
                                             max_length=80)
         self.handles_in = discord.ui.TextInput(
             label="Canais (um por linha: @handle, link ou nome)",
-            default=desk.handles_text(s) if s else "", style=para, max_length=400,
+            default=desk.handles_text(s)[:400] if s else "", style=para, max_length=400,
             required=False)
         self.humor_in = discord.ui.TextInput(
-            label="Humor e comunidade (memes, piadas internas)", default=s.get("humor", ""),
+            label="Humor e comunidade (memes, piadas internas)", default=s.get("humor", "")[:600],
             style=para, max_length=600, required=False)
         self.rivals_in = discord.ui.TextInput(
-            label="Amigos e rivais", default=s.get("rivals", ""), style=para,
+            label="Amigos e rivais", default=s.get("rivals", "")[:400], style=para,
             max_length=400, required=False)
         self.avoid_in = discord.ui.TextInput(
-            label="O que NÃO funciona nesse canal", default=s.get("avoid", ""), style=para,
+            label="O que NÃO funciona nesse canal", default=s.get("avoid", "")[:400], style=para,
             max_length=400, required=False)
         for item in (self.name_in, self.handles_in, self.humor_in, self.rivals_in,
                      self.avoid_in):
@@ -508,10 +514,15 @@ class StreamerModal(discord.ui.Modal, title="Streamer"):
                                  str(self.humor_in.value), str(self.rivals_in.value),
                                  str(self.avoid_in.value),
                                  streamer_id=self.streamer["id"] if self.streamer else None)
-            await self.refresh()
         except Exception as e:
             log.exception("salvar o streamer falhou")
             msg = f"Erro ao salvar: {e}"
+        else:
+            try:
+                await self.refresh()
+            except Exception:
+                log.exception("lista de streamers não atualizada")
+                msg += " (lista não atualizada)"
         await interaction.followup.send(msg[:2000], ephemeral=True)
 
 

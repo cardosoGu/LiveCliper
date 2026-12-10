@@ -24,11 +24,11 @@ def test_save_refuses_a_channel_already_used_by_another_streamer(db):
     assert len(db.list_streamers()) == 1
 
 
-def test_edit_keeps_own_channel_and_shows_handles_without_the_name_key(db):
+def test_edit_keeps_own_channel_and_shows_every_stored_key(db):
     desk = StreamerDesk(db)
     desk.save("El Gato", "@elgato", "a", "", "")
     s = db.list_streamers()[0]
-    assert desk.handles_text(s) == "elgato"
+    assert desk.handles_text(s).split("\n") == ["elgato", "el gato"]
     assert "atualizado" in desk.save("El Gato", "@elgato", "novo", "", "", streamer_id=s["id"])
     assert db.get_streamer(s["id"])["humor"] == "novo"
 
@@ -47,3 +47,26 @@ def test_list_text(db):
     assert "Nenhum" in desk.list_text()
     desk.save("El Gato", "@elgato", "", "", "")
     assert "El Gato" in desk.list_text()
+
+
+def test_rename_keeps_the_real_handle_when_it_equals_the_old_name_key(db):
+    desk = StreamerDesk(db)
+    desk.save("Gaules", "@gaules", "", "", "")
+    s = db.list_streamers()[0]
+    desk.save("Gaules Oficial", desk.handles_text(s), "", "", "", streamer_id=s["id"])
+    assert db.find_streamer(["gaules"]) is not None
+
+
+def test_save_warns_when_only_the_name_key_exists(db):
+    desk = StreamerDesk(db)
+    assert "sem @handle" in desk.save("Gaules", "", "", "", "")
+    assert "sem @handle" not in desk.save("El Gato", "@elgato", "", "", "")
+
+
+def test_list_text_stays_within_discord_limit_with_footer(db):
+    desk = StreamerDesk(db)
+    for i in range(60):
+        desk.save(f"Streamer numero {i} com nome comprido", f"@handle_comprido_{i}", "", "", "")
+    text = desk.list_text()
+    assert len(text) <= 2000
+    assert "A IA usa esse contexto" in text and "e mais" in text

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 _NOT_A_CHANNEL = {"watch", "live", "shorts", "playlist", "results", "feed"}
 _HOSTS = re.compile(r"^(www\.)?(youtube\.com|youtu\.be|twitch\.tv|kick\.com)/", re.IGNORECASE)
@@ -10,13 +10,14 @@ _HOSTS = re.compile(r"^(www\.)?(youtube\.com|youtu\.be|twitch\.tv|kick\.com)/", 
 
 def channel_key(text: str) -> str:
     """Chave comparável de um canal: '@ElGato', 'youtube.com/@ElGato/live' e 'ElGato' viram
-    'elgato'. Casa com o credit_hint do ingest (handle sem @, 'channel/UC…', login da Twitch)."""
+    'elgato'. Casa com o credit_hint do ingest (handle sem @, 'channel/UC…', login da Twitch). Sem
+    handle, o avaliador só vê "youtube.com": no YouTube o handle/link é obrigatório."""
     t = (text or "").strip()
     if not t:
         return ""
     if "://" in t or _HOSTS.match(t):
         parsed = urlparse(t if "://" in t else "https://" + t)
-        segs = [s for s in parsed.path.split("/") if s]
+        segs = [unquote(s) for s in parsed.path.split("/") if s]
         if not segs:
             return ""
         if segs[0].lower() == "channel" and len(segs) > 1:
