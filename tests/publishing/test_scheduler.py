@@ -420,3 +420,19 @@ async def test_series_part_without_recap_gets_continuation_title(db, tmp_path):
     assert tk.jobs[0].caption.split("\n")[0] == "(2/2) continuação"
     assert tk.jobs[0].title == "(2/2) continuação"
     assert tk.jobs[1].title == "(1/2) t"
+
+
+async def test_crash_on_one_clip_does_not_block_the_queue(db, tmp_path):
+    ig = Pub("instagram")
+    s, bad, n, now = setup(db, tmp_path, [ig])
+    bad.ai_json = "lixo"  # estoura em Verdict.model_validate_json
+    db.update(bad)
+    good = approved(tmp_path, "bom")
+    db.insert_candidate(good)
+    for _ in range(3):  # MAX_ATTEMPTS_PER_CLIP
+        assert await s.tick()
+    assert db.get(bad.id).state is State.FAILED
+    assert db.get(good.id).state is State.APPROVED
+    assert n.alerts
+    assert await s.tick()
+    assert db.get(good.id).state is State.PUBLISHED

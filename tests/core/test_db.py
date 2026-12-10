@@ -216,3 +216,13 @@ def test_series_counts_as_one_publication(db):
     db.insert_candidate(solo)
     db.record_publication(solo.id, "instagram", "p9", "u", t)
     assert db.publications_count_since(t) == 2
+
+
+def test_count_awaiting(db):
+    from factories import make_candidate
+    from liveclips.core.models import State
+
+    assert db.count_awaiting() == 0
+    db.insert_candidate(make_candidate(clip_id="a", state=State.AWAITING_APPROVAL))
+    db.insert_candidate(make_candidate(clip_id="b", state=State.APPROVED))
+    assert db.count_awaiting() == 1

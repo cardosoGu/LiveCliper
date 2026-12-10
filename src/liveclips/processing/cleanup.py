@@ -32,7 +32,9 @@ def cleanup_media(media_dir: Path, now: datetime | None = None,
 async def cleanup_loop(media_dir: Path, interval_s: float = 3600,
                        protected: Callable[[], set[int]] | None = None) -> None:
     while True:
-        n = await asyncio.to_thread(cleanup_media, media_dir, protected=protected)
+        # `protected` consulta o SQLite, cuja conexão é do event loop: lê aqui e passa só o set.
+        keep = protected() if protected else set()
+        n = await asyncio.to_thread(cleanup_media, media_dir, protected=lambda: keep)
         if n:
             log.info("limpeza: %d pastas de mídia removidas", n)
         await asyncio.sleep(interval_s)

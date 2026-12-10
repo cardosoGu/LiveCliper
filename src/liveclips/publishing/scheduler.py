@@ -67,17 +67,35 @@ class Scheduler:
         if not approved:
             return False
         # série já começada (parte publicada): termina logo, é o mesmo post
-        for c in sorted(approved, key=lambda x: x.id):
-            if c.series_id and any(p.state is State.PUBLISHED
-                                   for p in self.db.series_parts(c.series_id)):
+        started = next((c for c in sorted(approved, key=lambda x: x.id)
+                        if c.series_id and any(p.state is State.PUBLISHED
+                                               for p in self.db.series_parts(c.series_id))),
+                       None)
+        c = started or min(approved, key=lambda x: x.id)  # ordem de aprovação
+        try:
+            if c.series_id:
                 await self.publish_series(c)
-                return True
-        c = min(approved, key=lambda x: x.id)  # ordem de aprovação
-        if c.series_id:
-            await self.publish_series(c)
-        else:
-            await self.publish(c, now)
+            else:
+                await self.publish(c, now)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # erro do próprio clipe não pode travar os que estão atrás
+            await self._on_crash(c, e)
         return True
+
+    async def _on_crash(self, c: Candidate, e: Exception) -> None:
+        """Exceção inesperada ao publicar (dado corrompido, bug): conta a tentativa e,
+        passado o limite, tira o clipe da frente da fila."""
+        log.exception("publicar o clipe %s falhou", c.id)
+        self.attempts[c.id] = self.attempts.get(c.id, 0) + 1
+        if self.attempts[c.id] < MAX_ATTEMPTS_PER_CLIP:
+            return
+        self.attempts.pop(c.id, None)
+        fresh = self.db.get(c.id) or c
+        fresh.state, fresh.reason = State.FAILED, f"erro ao publicar: {e}"[:500]
+        self.db.update(fresh)
+        await self.notifier.alert(f"Clipe {c.clip_id} falhou ao publicar: {str(e)[:300]}")
+        await self._notify_status(fresh)
 
     def _series_ready(self, c: Candidate) -> bool:
         """Série só sai quando nenhuma parte ainda espera aprovação/processamento."""

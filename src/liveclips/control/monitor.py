@@ -114,8 +114,8 @@ class Monitor:
         day = local_day(now).isoformat()
         counts = self.db.counts_since(now - timedelta(hours=1))
         last_hour = ", ".join(f"{k}={v}" for k, v in sorted(counts.items())) or "nada"
-        paused = self.db.kv_get("paused") == "1"
-        min_score = self.db.kv_get("min_score", str(self.cfg.ai_min_score))
+        paused = self.runtime.paused()
+        min_score = self.runtime.min_score()
         evals = int(float(self.db.kv_get(f"ai_evals:{day}", "0") or 0))
         return "\n".join([
             f"**Status:** {'⏸️ pausado' if paused else '▶️ ativo'}",
@@ -130,10 +130,10 @@ class Monitor:
         name = name.lstrip("/").lower()
         arg = (arg or "").strip() or None
         if name == "pause":
-            self.db.kv_set("paused", "1")
+            self.runtime.set_paused(True)
             return "⏸️ Publicações pausadas. Use /resume para retomar."
         if name == "resume":
-            self.db.kv_set("paused", "0")
+            self.runtime.set_paused(False)
             return "▶️ Publicações retomadas."
         if name == "status":
             return self.status_text()
@@ -144,7 +144,7 @@ class Monitor:
                 return "Uso: /min_score N (0 a 10)"
             if not 0 <= value <= 10:
                 return "A nota precisa estar entre 0 e 10."
-            self.db.kv_set("min_score", str(value))
+            self.runtime.set_min_score(value)
             return f"🎯 Nota mínima agora: {value}"
         if name == "plataforma":
             plat, _, state = (arg or "").lower().partition(" ")

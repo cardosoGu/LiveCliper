@@ -33,7 +33,10 @@ class Evaluator:
             raise AIUnavailable("nenhuma chave do Gemini configurada")
         prompt = build_prompt(meta, taste_block(self.db))
         try:
-            return parse_verdict(await self.gemini_fn(video_path, prompt))
-        except Exception as e:
+            raw = await self.gemini_fn(video_path, prompt)
+        except Exception as e:  # cota, rede, sobrecarga: vale tentar de novo mais tarde
             log.warning("Gemini falhou: %s", e)
             raise AIUnavailable(str(e)[:200]) from e
+        # Resposta inválida (VerdictError) não é falta de IA: tentar de novo o mesmo
+        # clipe daria o mesmo erro e travaria a fila; sobe para o pipeline marcá-lo failed.
+        return parse_verdict(raw)

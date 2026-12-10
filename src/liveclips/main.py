@@ -18,6 +18,7 @@ from .core.timeutil import local_day, local_midnight_utc, utcnow
 from .core.supervisor import supervise
 from .processing.cleanup import cleanup_loop
 from .processing.ffmpeg import make_preview
+from .ondemand import ingest
 from .ondemand.jobs import LogJobNotifier, OnDemandRunner
 from .ondemand.twitch import TwitchAPI
 from .processing.pipeline import Pipeline
@@ -79,16 +80,14 @@ async def amain() -> None:
         if bot is not None:
             bot.attach(monitor)
 
-        pipeline = Pipeline(db, cfg, Evaluator(cfg, db), media_dir)
+        pipeline = Pipeline(db, cfg, Evaluator(cfg, db), media_dir, runtime=runtime)
         if bot is not None:
             from .control.discord_bot import DiscordJobNotifier
 
             job_notifier = DiscordJobNotifier(bot)
         else:
             job_notifier = LogJobNotifier()
-        from .ondemand import ingest as ondemand_ingest
-
-        ondemand_ingest.COOKIES_FILE = data / "youtube-cookies.txt"  # opcional
+        ingest.configure(cookies_file=data / "youtube-cookies.txt")  # opcional
         ondemand = OnDemandRunner(db, cfg, http, data / "jobs", media_dir, job_notifier,
                                  twitch=twitch)
         if bot is not None:
@@ -111,13 +110,14 @@ async def amain() -> None:
         def panel_status() -> list[str]:
             day = local_day(utcnow()).isoformat()
             evals = int(float(db.kv_get(f"ai_evals:{day}", "0") or 0))
-            waiting = (len(db.awaiting_cards(posted=True, limit=1000))
-                       + len(db.awaiting_cards(posted=False, limit=1000)))
+            waiting = db.count_awaiting()
             posts = db.publications_count_since(local_midnight_utc(utcnow()))
             return [
                 ondemand.status_line(),
-                f"🧠 IA: {evals} avaliações hoje · "
-                f"{'⚠️ fora do ar, tentando de novo' if pipeline.ai_down else 'Gemini ✅'}",
+                f"🧠 IA: {evals}/{cfg.ai_daily_budget} avaliações hoje · "
+                + ("⚠️ fora do ar, tentando de novo" if pipeline.ai_down
+                   else "⏸️ limite diário atingido: os cortes esperam até amanhã"
+                   if pipeline.budget_exhausted() else "Gemini ✅"),
                 f"📥 Aprovação: {waiting} aguardando",
                 f"📤 Hoje: {posts} publicados",
             ]

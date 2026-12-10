@@ -17,6 +17,7 @@ from ..ai.verdict import Verdict
 from ..core.config import Settings
 from ..core.db import DB
 from ..core.models import Candidate, State
+from ..control.runtime import RuntimeSettings
 from ..core.timeutil import local_day, utcnow
 
 log = logging.getLogger(__name__)
@@ -31,7 +32,12 @@ class Pipeline:
     now_fn: Callable = utcnow
     concurrency: int = 2
     ai_down: bool = False
+    runtime: RuntimeSettings | None = None
     _down_streak: int = 0
+
+    def __post_init__(self) -> None:
+        if self.runtime is None:
+            self.runtime = RuntimeSettings(self.db, self.cfg)
 
     def next_delay(self) -> float:
         """Segundos até o próximo tick: 5 s normalmente; com a IA fora do ar (cota
@@ -50,7 +56,10 @@ class Pipeline:
         return int(float(self.db.kv_get(self._evals_key(), "0") or 0))
 
     def min_score(self) -> float:
-        return float(self.db.kv_get("min_score", str(self.cfg.ai_min_score)))
+        return self.runtime.min_score()
+
+    def budget_exhausted(self) -> bool:
+        return self.evals_today() >= self.cfg.ai_daily_budget
 
     def _settle_orphans(self) -> None:
         """Parte 2+ DETECTED cuja Parte 1 já não está na fila (recorte órfão): herda a
@@ -126,6 +135,9 @@ class Pipeline:
         else:
             state, reason = State.AWAITING_APPROVAL, verdict.reason
         for x in group:
+            fresh = self.db.get(x.id)
+            if fresh is not None and fresh.state is State.DISCARDED:
+                continue  # job cancelado durante a avaliação
             n = x.part or 1
             v = verdict if n == 1 else verdict.model_copy(
                 update={"title": verdict.series_recap or f"PARTE {n}"})

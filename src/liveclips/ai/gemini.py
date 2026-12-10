@@ -12,10 +12,11 @@ from .prompt import SYSTEM_PROMPT
 from .verdict import Verdict
 
 INLINE_LIMIT = 18 * 1024 * 1024
+FILE_WAIT_S = 300  # tempo máximo esperando a Files API processar o vídeo
 log = logging.getLogger(__name__)
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=None)  # uma entrada por chave configurada
 def _client(api_key: str):
     """Um cliente por chave, reaproveitando conexões entre avaliações."""
     from google import genai
@@ -43,12 +44,16 @@ async def gemini_evaluate(cfg: Settings, video_path: Path, prompt: str) -> str:
         for model in model_list(cfg.gemini_model):
             for n, key in enumerate(keys, 1):
                 client = _client(key)
+                uploaded = None
                 try:
                     if len(data) < INLINE_LIMIT:
                         video = types.Part.from_bytes(data=data, mime_type="video/mp4")
                     else:
-                        video = client.files.upload(file=str(video_path))
+                        video = uploaded = client.files.upload(file=str(video_path))
+                        deadline = time.monotonic() + FILE_WAIT_S
                         while video.state and video.state.name == "PROCESSING":
+                            if time.monotonic() > deadline:
+                                raise TimeoutError("Files API não terminou de processar o vídeo")
                             time.sleep(2)
                             video = client.files.get(name=video.name)
                     resp = client.models.generate_content(
@@ -58,6 +63,12 @@ async def gemini_evaluate(cfg: Settings, video_path: Path, prompt: str) -> str:
                 except Exception as e:
                     log.warning("Gemini %s (chave %d) falhou: %s", model, n, str(e)[:200])
                     errors.append(f"{model}/chave{n}: {str(e)[:100]}")
+                finally:
+                    if uploaded is not None:  # não deixa o arquivo ocupando a cota da chave
+                        try:
+                            client.files.delete(name=uploaded.name)
+                        except Exception:
+                            pass
         raise RuntimeError("todos os modelos Gemini falharam: " + " | ".join(errors))
 
     return await asyncio.to_thread(call)

@@ -35,6 +35,12 @@ _FRIENDLY = [
 ]
 
 
+def configure(cookies_file: Path | None) -> None:
+    """Aponta o arquivo de cookies (chamado uma vez na partida)."""
+    global COOKIES_FILE
+    COOKIES_FILE = cookies_file
+
+
 def friendly_error(text: str) -> str | None:
     """Erro do yt-dlp em português, quando é um caso conhecido."""
     low = text.lower()

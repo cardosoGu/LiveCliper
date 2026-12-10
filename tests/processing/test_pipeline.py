@@ -214,3 +214,8 @@ async def test_orphan_part_fails_when_part1_failed(db, tmp_path):
     two = db.series_parts("ser")[1]
     assert two.state is State.FAILED and two.reason == "a série já foi decidida sem esta parte"
     assert p.evaluator.calls == 0
+
+
+async def test_budget_exhausted_flag(db, tmp_path):
+    p, c = make_pipeline(db, tmp_path, verdict(), AI_DAILY_BUDGET="0")
+    assert p.budget_exhausted()

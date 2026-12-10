@@ -149,6 +149,12 @@ class DB:
         ).fetchall()
         return [_from_row(r) for r in rows]
 
+    def count_awaiting(self) -> int:
+        """Quantos candidatos aguardam aprovação (com ou sem card), sem carregar as linhas."""
+        row = self.conn.execute("SELECT COUNT(*) AS n FROM candidates WHERE state=?",
+                                (State.AWAITING_APPROVAL.value,)).fetchone()
+        return int(row["n"])
+
     def protected_media_ids(self) -> set[int]:
         """Clipes cujo vídeo ainda será usado (aguardando ou aprovados). Os cortes do sob
         demanda também: o trecho baixado não pode ser baixado de novo como um clipe."""

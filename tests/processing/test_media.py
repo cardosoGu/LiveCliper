@@ -167,3 +167,22 @@ def test_split_filter_with_extra_ass_layer_adds_second_subtitles():
                      extra_ass=["/w/series.ass"])
     assert g.count("subtitles=") == 3
     assert g.index("title.ass") < g.index("series.ass") and g.endswith("[v]")
+
+
+async def test_cleanup_loop_reads_protected_in_the_loop_thread(tmp_path: Path):
+    import asyncio
+    import threading
+
+    from liveclips.processing.cleanup import cleanup_loop
+
+    seen = []
+    main = threading.get_ident()
+
+    def protected():
+        seen.append(threading.get_ident())
+        return set()
+
+    task = asyncio.create_task(cleanup_loop(tmp_path, protected=protected))
+    await asyncio.sleep(0.2)
+    task.cancel()
+    assert seen and seen[0] == main
