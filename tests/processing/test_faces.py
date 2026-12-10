@@ -55,3 +55,24 @@ def test_opencv_cascade_is_available():
     assert hasattr(cv2, "CascadeClassifier")
     det = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
     assert not det.empty()
+
+
+def test_yunet_model_ships_with_the_package():
+    assert faces.YUNET_MODEL.exists() and faces.YUNET_MODEL.stat().st_size > 100_000
+
+
+def test_yunet_finds_no_face_in_a_blank_video(tmp_path):
+    cv2 = pytest.importorskip("cv2")
+    import numpy as np
+    path = tmp_path / "blank.mp4"
+    out = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 10, (320, 240))
+    for _ in range(20):
+        out.write(np.zeros((240, 320, 3), np.uint8))
+    out.release()
+    assert faces.face_boxes(path, samples=3) == [[], [], []]
+
+
+def test_falls_back_to_haar_without_the_model(monkeypatch, tmp_path):
+    pytest.importorskip("cv2")
+    monkeypatch.setattr(faces, "YUNET_MODEL", tmp_path / "nao_existe.onnx")
+    assert faces._detector_kind() == "haar"
