@@ -151,8 +151,8 @@ async def test_series_part_title_fallback(db, tmp_path):
     p = make_series(db, tmp_path, verdict(8.0))
     await p.tick()
     parts = db.series_parts("ser")
-    assert Verdict.model_validate_json(parts[1].ai_json).title == "PARTE 2"
-    assert Verdict.model_validate_json(parts[2].ai_json).title == "PARTE 3"
+    assert Verdict.model_validate_json(parts[1].ai_json).title == "t"
+    assert Verdict.model_validate_json(parts[2].ai_json).title == "t"
 
 
 async def test_series_low_score_rejects_all(db, tmp_path):
@@ -219,3 +219,16 @@ async def test_orphan_part_fails_when_part1_failed(db, tmp_path):
 async def test_budget_exhausted_flag(db, tmp_path):
     p, c = make_pipeline(db, tmp_path, verdict(), AI_DAILY_BUDGET="0")
     assert p.budget_exhausted()
+
+
+def test_part_two_keeps_a_hook_instead_of_parte_n():
+    from liveclips.ai.verdict import Verdict
+    from liveclips.processing.pipeline import Pipeline
+
+    v = Verdict(score=8, safe=True, reason="r", title="O CHAT NÃO PERDOOU", caption="c",
+                hashtags=[])
+    assert Verdict.model_validate_json(Pipeline._part_json(v.model_dump_json(), 2)).title \
+        == "O CHAT NÃO PERDOOU"
+    v2 = v.model_copy(update={"series_recap": "A HISTÓRIA CONTINUA"})
+    assert Verdict.model_validate_json(Pipeline._part_json(v2.model_dump_json(), 2)).title \
+        == "A HISTÓRIA CONTINUA"

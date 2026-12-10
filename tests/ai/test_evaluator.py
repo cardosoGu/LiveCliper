@@ -162,7 +162,7 @@ def test_prompt_asks_for_facecam_and_short_hook():
     from liveclips.ai.prompt import SYSTEM_PROMPT
 
     assert "facecam" in SYSTEM_PROMPT and "null" in SYSTEM_PROMPT
-    assert "35 caracteres" in SYSTEM_PROMPT and "PERGUNTA" in SYSTEM_PROMPT
+    assert "30 caracteres" in SYSTEM_PROMPT and "pergunta" in SYSTEM_PROMPT
 
 
 async def test_invalid_json_is_not_unavailable(db):

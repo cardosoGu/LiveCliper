@@ -82,7 +82,7 @@ class Pipeline:
         if not ai_json:
             return ai_json
         v = Verdict.model_validate_json(ai_json)
-        return v.model_copy(update={"title": v.series_recap or f"PARTE {n}"}).model_dump_json()
+        return v.model_copy(update={"title": v.series_recap or v.title}).model_dump_json()
 
     async def tick(self) -> int:
         self._settle_orphans()
@@ -140,7 +140,7 @@ class Pipeline:
                 continue  # job cancelado durante a avaliação
             n = x.part or 1
             v = verdict if n == 1 else verdict.model_copy(
-                update={"title": verdict.series_recap or f"PARTE {n}"})
+                update={"title": verdict.series_recap or verdict.title})
             x.ai_score = verdict.score
             x.ai_json = v.model_dump_json()
             self._set(x, state, reason)
