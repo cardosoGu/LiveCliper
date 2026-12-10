@@ -11,7 +11,8 @@ MIN_POST_ROLL = 3.0
 SEARCH = 8.0
 SEARCH_TIGHT = 3.0   # busca de borda no modo curto
 MAX_PRE_ROLL = 14.0  # no máximo 14 s antes do pico (o gatilho)
-MAX_POST_ROLL = 6.0  # e 6 s depois (a reação); a risada ainda estende até REACTION_MAX
+TOPIC_TAIL = 6.0     # folga depois do fim do momento: a IA fecha cedo e a resposta engraçada vem logo depois
+TIGHT_MAX = 35.0     # teto do corte curto
 MAX_LEN = 65.0
 MIN_LEN = 15.0
 REACTION_MAX = 6.0
@@ -84,21 +85,23 @@ def snap_clip(words: list[dict], peak: float, start: float, end: float,
         return None
     search = SEARCH_TIGHT if tight else SEARCH
     orig_end = end
-    if tight:  # a IA costuma abrir a janela demais: fica só gatilho + reação
+    if tight:  # gatilho + reação até o desfecho (a IA escolheu o momento): no máximo 35 s
         start = max(start, peak - MAX_PRE_ROLL)
-        end = min(end, peak + MAX_POST_ROLL)
+        end = min(end + TOPIC_TAIL, start + TIGHT_MAX)
     starts, ends = sentence_starts(words), sentence_ends(words)
     s_hi, e_lo = peak - MIN_PRE_ROLL, peak + MIN_POST_ROLL
     s = _nearest(starts, start, start - search, min(start + search, s_hi))
     if s is None:
         s = _nearest([w["start"] for w in words], start, start - search, s_hi)
-    e = _nearest(ends, end, max(end - search, e_lo), end + search)
+    cap = s + TIGHT_MAX if tight and s is not None else float("inf")  # teto a partir do início já alinhado
+    goal = min(end, cap)  # com o teto valendo, procura o fim de frase logo antes dele
+    e = _nearest(ends, goal, max(goal - search, e_lo), min(end + search, cap))
     if e is None:
-        e = _nearest([w["end"] for w in words], end, e_lo, end + search)
+        e = _nearest([w["end"] for w in words], goal, e_lo, min(end + search, cap))
     if s is None or e is None:
         return None
     if tight and e - s < MIN_LEN:  # o recorte curto ficou pequeno: estende o fim até o piso
-        longer = [b for b in ends if s + MIN_LEN <= b <= min(orig_end + search, s + max_len)]
+        longer = [b for b in ends if s + MIN_LEN <= b <= min(orig_end + search, s + max_len, cap)]
         if not longer:
             return None
         e = longer[0]
@@ -108,7 +111,7 @@ def snap_clip(words: list[dict], peak: float, start: float, end: float,
         if not pairs:
             return None
         s, e = max(pairs, key=lambda p: p[1] - p[0])
-    e = min(extend_past_reaction(e, words, rms_db), s + max_len)
+    e = min(extend_past_reaction(e, words, rms_db), s + max_len, cap)
     if e - s < MIN_LEN:
         return None
     return round(s, 2), round(e, 2)

@@ -1,7 +1,7 @@
 import numpy as np
 
 from liveclips.ondemand.peaks import pick_peaks
-from liveclips.ondemand.snap import (MAX_LEN, MAX_POST_ROLL, MAX_PRE_ROLL, ends_sentence,
+from liveclips.ondemand.snap import (MAX_LEN, MAX_PRE_ROLL, TIGHT_MAX, TOPIC_TAIL, ends_sentence,
                                      extend_past_reaction, sentences, snap_clip)
 
 
@@ -84,12 +84,20 @@ def test_reaction_does_not_stretch_end_without_laughter():
     assert extend_past_reaction(10.4, words, rms) == 10.4
 
 
-def test_tight_snap_keeps_the_trigger_and_reaction_only():
+def test_tight_snap_keeps_the_trigger_and_trims_to_the_cap():
     words = make_words(n_sentences=60)  # frases de ~3 s
     s, e = snap_clip(words, peak=90.0, start=40.0, end=170.0)  # a IA abriu 130 s
     assert 90.0 - s <= MAX_PRE_ROLL + 3.0 and s <= 90.0 - 6.0
-    assert e - 90.0 <= MAX_POST_ROLL + 3.0 and e >= 93.0
-    assert e - s <= 35.0
+    assert e >= 93.0 and e - s <= TIGHT_MAX
+
+
+def test_tight_snap_does_not_end_before_the_topic_end_so_the_payoff_survives():
+    """A IA costuma fechar o momento cedo: a resposta engraçada vem logo depois do fim dela."""
+    words = make_words(n_sentences=60)
+    s, e = snap_clip(words, peak=90.0, start=80.0, end=100.0)
+    assert e >= 100.0, (s, e)  # antes o fim era cortado em pico + 6 s
+    assert e <= 100.0 + TOPIC_TAIL + 3.0 and e - s <= TIGHT_MAX
+    _assert_sentence_aligned(words, s, e)
 
 
 def test_story_mode_keeps_the_wide_window():
@@ -114,6 +122,6 @@ def test_tight_never_drops_short_windows_below_the_floor():
 
 
 def test_tight_floor_gives_up_when_no_end_reaches_min_len():
-    words = make_words(n_sentences=60)
-    assert snap_clip(words, peak=40.0, start=36.0, end=45.0) is None  # nem +3 s cobre 15 s
+    words = make_words(n_sentences=3)  # só ~9 s de fala: nenhum fim chega a 15 s
+    assert snap_clip(words, peak=4.0, start=0.0, end=9.0) is None
 
