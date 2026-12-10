@@ -47,8 +47,6 @@ class Settings:
     # ajustes
     ai_daily_budget: int
     ai_min_score: float
-    post_min_interval_min: int
-    post_max_per_day: int
     ondemand_max_hours: float
 
     @property
@@ -122,7 +120,5 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         yt_refresh_token=s("YT_REFRESH_TOKEN"),
         ai_daily_budget=i("AI_DAILY_BUDGET", 300),
         ai_min_score=f("AI_MIN_SCORE", 6.0),
-        post_min_interval_min=i("POST_MIN_INTERVAL_MIN", 45),
-        post_max_per_day=i("POST_MAX_PER_DAY", 8),
         ondemand_max_hours=f("ONDEMAND_MAX_HOURS", 4.0),
     )

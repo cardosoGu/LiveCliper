@@ -25,24 +25,6 @@ class RuntimeSettings:
             raise ValueError("a nota precisa estar entre 0 e 10")
         self.db.kv_set("min_score", str(float(value)))
 
-    # ritmo de publicação
-    def post_interval_min(self) -> int:
-        return int(self.db.kv_get("panel:post_interval_min",
-                                  str(self.cfg.post_min_interval_min)))
-
-    def set_post_interval_min(self, value: int) -> None:
-        if value < 0:
-            raise ValueError("o intervalo não pode ser negativo")
-        self.db.kv_set("panel:post_interval_min", str(int(value)))
-
-    def post_max_per_day(self) -> int:
-        return int(self.db.kv_get("panel:post_max_per_day", str(self.cfg.post_max_per_day)))
-
-    def set_post_max_per_day(self, value: int) -> None:
-        if value < 1:
-            raise ValueError("o limite precisa ser pelo menos 1")
-        self.db.kv_set("panel:post_max_per_day", str(int(value)))
-
     # pausa geral das publicações (mesma chave do /pause da V1)
     def paused(self) -> bool:
         return self.db.kv_get("paused") == "1"

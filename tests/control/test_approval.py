@@ -65,7 +65,7 @@ def awaiting(db, **kw):
 
 
 def test_custom_ids_roundtrip():
-    assert parse_custom_id(approval_custom_id("now", 42)) == ("now", 42)
+    assert parse_custom_id(approval_custom_id("approve", 42)) == ("approve", 42)
     assert parse_custom_id("del:42") is None
     assert parse_custom_id("appr:explode:42") is None
 
@@ -105,21 +105,19 @@ async def test_render_failure_posts_nothing(db, tmp_path):
     assert db.get(c.id).state is State.FAILED
 
 
-async def test_approve_and_now_and_discard(db, tmp_path):
+async def test_approve_and_discard(db, tmp_path):
     desk, t, _ = make_desk(db, tmp_path)
-    a, b, d = awaiting(db, clip_id="a"), awaiting(db, clip_id="b"), awaiting(db, clip_id="d")
+    a, d = awaiting(db, clip_id="a"), awaiting(db, clip_id="d")
     await desk.tick()
     assert "fila" in await desk.handle("approve", a.id)
-    assert db.get(a.id).state is State.APPROVED and db.get(a.id).priority == 0
-    assert "agora" in (await desk.handle("now", b.id)).lower()
-    assert db.get(b.id).priority == 1
+    assert db.get(a.id).state is State.APPROVED
     assert "Descartado" in await desk.handle("discard", d.id)
     assert db.get(d.id).state is State.DISCARDED
     assert not (tmp_path / str(d.id)).exists()  # arquivos apagados
     assert "já foi decidido" in await desk.handle("approve", a.id)
     # cada decisão vira exemplo para a IA (a série conta uma vez)
     fb = {r["candidate_id"]: r for r in db.recent_feedback("aprovado", 10)}
-    assert set(fb) == {a.id, b.id} and fb[a.id]["title"] == V.title
+    assert set(fb) == {a.id} and fb[a.id]["title"] == V.title
     assert [r["candidate_id"] for r in db.recent_feedback("descartado", 10)] == [d.id]
     # o card some com os botões depois da decisão
     assert any(e[1] == a.id and e[3] is False and "aprovado" in e[2] for e in t.edits)
@@ -320,9 +318,8 @@ async def test_series_approve_applies_to_all(db, tmp_path):
     desk, t, _ = make_desk(db, tmp_path)
     p1, p2 = series(db)
     await desk.tick()
-    await desk.handle("now", p1.id)
+    await desk.handle("approve", p1.id)
     assert db.get(p1.id).state is State.APPROVED and db.get(p2.id).state is State.APPROVED
-    assert db.get(p2.id).priority == 1
     assert {e[1] for e in t.edits} == {p1.id, p2.id}
 
 

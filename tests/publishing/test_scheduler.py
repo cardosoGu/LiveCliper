@@ -83,20 +83,6 @@ async def test_paused_does_nothing(db, tmp_path):
     assert db.get(c.id).state is State.APPROVED
 
 
-async def test_interval_blocks_second_post(db, tmp_path):
-    s, c, n, now = setup(db, tmp_path, [Pub("instagram")])
-    await s.tick()
-    other = make_candidate(clip_id="b", channel="outro", state=State.APPROVED, ai_score=9.0,
-                           ai_json=V.model_dump_json(), vertical_path=c.vertical_path)
-    db.insert_candidate(other)
-    assert not await s.tick()  # menos de 45 min depois
-    later = now + timedelta(minutes=46)
-    s.now_fn = lambda: later
-    other.created_at = later - timedelta(minutes=1)
-    db.update(other)
-    assert await s.tick()
-
-
 async def test_one_platform_failing_does_not_block_other(db, tmp_path):
     s, c, n, now = setup(db, tmp_path, [Pub("instagram", fail=True), Pub("tiktok")])
     await s.tick()
@@ -222,20 +208,6 @@ async def test_approved_clip_never_expires(db, tmp_path):
     s.now_fn = lambda: now + timedelta(days=3)
     assert await s.tick()
     assert db.get(c.id).state is State.PUBLISHED
-
-
-async def test_now_skips_interval_but_respects_daily_limit(db, tmp_path):
-    ig = Pub("instagram")
-    s, c, n, now = setup(db, tmp_path, [ig])
-    assert await s.tick()  # primeiro post
-    urgent = approved(tmp_path, "u", priority=1)
-    db.insert_candidate(urgent)
-    assert await s.tick()  # dentro dos 45 min, mas é "⚡ Agora"
-    got = db.get(urgent.id)
-    assert got.state is State.PUBLISHED and got.priority == 0
-    s.runtime.set_post_max_per_day(2)
-    db.insert_candidate(approved(tmp_path, "w", priority=1))
-    assert await s.tick() is False  # limite diário vale até para o "agora"
 
 
 async def test_queue_is_first_approved_first_published(db, tmp_path):
@@ -395,7 +367,7 @@ async def test_series_total_failure_stops_series_and_backs_off(db, tmp_path):
     assert s.retry_at is None
 
 
-async def test_partly_published_series_ignores_interval_and_daily_limit(db, tmp_path):
+async def test_partly_published_series_finishes_first(db, tmp_path):
     cs = _series(db, tmp_path, [State.APPROVED, State.APPROVED, State.PUBLISHED])
     now = cs[0].created_at + timedelta(minutes=5)
     db.record_publication(cs[2].id, "tiktok", "x", "u", now)
@@ -404,11 +376,6 @@ async def test_partly_published_series_ignores_interval_and_daily_limit(db, tmp_
     rt = RuntimeSettings(db, cfg)
     s = Scheduler(db, cfg, [tk], Media(), Notifier(), rt, now_fn=lambda: now,
                   sleep=lambda _s: _noop())
-    # limite diario ja atingido e intervalo (45 min) nao passou
-    for _ in range(rt.post_max_per_day()):
-        other = make_candidate(clip_id=f"o{_}", channel="x", state=State.PUBLISHED)
-        db.insert_candidate(other)
-        db.record_publication(other.id, "tiktok", "y", "u", now)
     assert await s.tick()
     assert [j.caption.split("\n")[0] for j in tk.jobs] == ["(2/3) t", "(1/3) t"]
 

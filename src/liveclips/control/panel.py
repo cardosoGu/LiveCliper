@@ -7,8 +7,6 @@ from typing import Callable
 from .runtime import PLATFORMS, RuntimeSettings
 
 SCORE_OPTIONS = (5, 6, 7, 8, 9)
-INTERVAL_OPTIONS = (15, 30, 45, 60)
-LIMIT_OPTIONS = (4, 8, 12, 20)
 PLATFORM_LABEL = {"instagram": "Reels", "youtube": "Shorts", "tiktok": "TikTok"}
 
 
@@ -17,8 +15,6 @@ class PanelState:
     text: str
     paused: bool
     min_score: float
-    interval: int
-    limit: int
     platforms: list[tuple[str, bool, bool]]  # (nome, ligada, configurada)
 
 
@@ -36,13 +32,11 @@ class Panel:
         lines = [
             "## 🎛️ Painel Live Clips",
             f"Publicação: {'⏸️ pausada' if rt.paused() else '▶️ ativa'} · "
-            f"plataformas: {', '.join(on) or 'nenhuma'} · nota mínima {rt.min_score():g} · "
-            f"a cada {rt.post_interval_min()} min · até {rt.post_max_per_day()}/dia",
+            f"plataformas: {', '.join(on) or 'nenhuma'} · nota mínima {rt.min_score():g}",
             *self.status_lines(),
         ]
         return PanelState(text="\n".join(lines), paused=rt.paused(),
                           min_score=rt.min_score(),
-                          interval=rt.post_interval_min(), limit=rt.post_max_per_day(),
                           platforms=platforms)
 
     async def handle(self, action: str, values: list[str]) -> str:
@@ -54,11 +48,6 @@ class Panel:
             if action == "score":
                 rt.set_min_score(float(values[0]))
                 return f"🎯 Nota mínima: {rt.min_score():g}"
-            if action == "pace":
-                interval, limit = values[0].split("|")
-                rt.set_post_interval_min(int(interval))
-                rt.set_post_max_per_day(int(limit))
-                return f"⏱️ A cada {interval} min, até {limit} por dia."
             if action.startswith("plat-"):
                 name = action.removeprefix("plat-")
                 if name not in PLATFORMS:

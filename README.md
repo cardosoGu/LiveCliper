@@ -46,8 +46,7 @@ link no #gerar-clipes ─► baixa o áudio ─► transcreve ─► acha os pic
 3. Cada corte que passa da nota mínima aparece no `#aprovação` com o vídeo, o título, a nota, o
    motivo e a origem `🔗 <título> · <minuto>`.
 4. No card:
-   - **✅ Aprovar** — entra na fila de publicação (respeita o intervalo e o limite por dia);
-   - **⚡ Agora** — publica no próximo minuto (respeita só o limite por dia);
+   - **✅ Aprovar** — entra na fila e é publicado no próximo ciclo do agendador;
    - **✏️ Editar** — troca o título-gancho e a legenda; o vídeo é refeito;
    - **❌ Descartar** — abre uma caixa para você dizer **por quê** (opcional) e apaga o corte.
 5. Depois de publicado, o card mostra os links. Se uma plataforma falhar, aparece **🔁** para
@@ -95,7 +94,7 @@ O `.env.example` traz todas as variáveis com comentários. As principais:
 | `GROQ_API_KEY` | transcrição (Whisper) |
 | `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` | opcional: só para live da Twitch em andamento |
 | `IG_*`, `TIKTOK_*`, `YT_*` | plataformas de publicação |
-| `AI_MIN_SCORE`, `POST_MIN_INTERVAL_MIN`, `POST_MAX_PER_DAY`, `AI_DAILY_BUDGET` | valores iniciais (depois, ajuste pelo painel) |
+| `AI_MIN_SCORE`, `AI_DAILY_BUDGET` | valores iniciais (depois, ajuste pelo painel) |
 | `ONDEMAND_MAX_HOURS` | duração máxima de um vídeo; numa live, a janela processada |
 | `DRY_RUN` | `1` = todas as plataformas começam desligadas |
 

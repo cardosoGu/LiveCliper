@@ -12,12 +12,11 @@ from ..core.config import Settings
 from ..core.db import DB
 from ..control.runtime import RuntimeSettings
 from ..core.models import Candidate, State
-from ..core.timeutil import local_day, local_midnight_utc, utcnow
+from ..core.timeutil import local_day, utcnow
 from ..core.credits import credit_text
 from ..processing.ffmpeg import render_final
 from .caption import build_caption, series_title
 from .platforms.base import PublishJob
-from .policy import can_post_now
 
 log = logging.getLogger(__name__)
 
@@ -67,26 +66,13 @@ class Scheduler:
         approved = [c for c in self.db.by_state(State.APPROVED, 200) if self._series_ready(c)]
         if not approved:
             return False
-        # série já começada (parte publicada): termina logo, é o mesmo post — sem
-        # intervalo nem limite diário
+        # série já começada (parte publicada): termina logo, é o mesmo post
         for c in sorted(approved, key=lambda x: x.id):
             if c.series_id and any(p.state is State.PUBLISHED
                                    for p in self.db.series_parts(c.series_id)):
                 await self.publish_series(c)
                 return True
-        limit = self.runtime.post_max_per_day()
-        posts_today = self.db.publications_count_since(local_midnight_utc(now))
-        if posts_today >= limit:
-            return False
-        urgent = [c for c in approved if c.priority > 0]
-        if urgent:  # "⚡ Agora": ignora o intervalo, não o limite diário
-            c = min(urgent, key=lambda x: x.id)
-        else:
-            last = self.db.last_publication()
-            if not can_post_now(now, last[0] if last else None, posts_today, limit,
-                                self.runtime.post_interval_min()):
-                return False
-            c = min(approved, key=lambda x: x.id)  # ordem de aprovação
+        c = min(approved, key=lambda x: x.id)  # ordem de aprovação
         if c.series_id:
             await self.publish_series(c)
         else:
@@ -162,7 +148,7 @@ class Scheduler:
         return build_caption(verdict, c.platform, c.channel)
 
     async def publish_to(self, c: Candidate, platform: str) -> str:
-        """🔁 do card: reenvia a uma plataforma só (ignora intervalo, limite e liga/desliga)."""
+        """🔁 do card: reenvia a uma plataforma só (ignora o liga/desliga)."""
         pub = next((p for p in self.publishers if p.name == platform), None)
         if pub is None:
             return f"{platform} não configurado no .env."
@@ -209,7 +195,6 @@ class Scheduler:
         self.retry_at = None
         self.attempts.pop(c.id, None)
         c.state = State.PUBLISHED
-        c.priority = 0
         if not self.db.kv_get("first_post_day"):
             self.db.kv_set("first_post_day", local_day(now).isoformat())
         self.db.update(c)

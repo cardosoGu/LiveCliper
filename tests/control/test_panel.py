@@ -13,7 +13,7 @@ def test_state_reflects_runtime(db):
     panel, rt = make(db)
     s = panel.state()
     assert not s.paused
-    assert s.min_score == 6.0 and s.interval == 45 and s.limit == 8
+    assert s.min_score == 6.0
     assert ("youtube", True, False) in s.platforms and ("tiktok", True, True) in s.platforms
     assert "Automático" not in s.text and "2 aguardando" in s.text
 
@@ -26,13 +26,11 @@ async def test_toggle_pause(db):
     assert rt.paused() is False
 
 
-async def test_score_pace_and_platforms(db):
+async def test_score_and_platforms(db):
     panel, rt = make(db)
     await panel.handle("score", ["7"])
-    await panel.handle("pace", ["30|12"])
     await panel.handle("plat-tiktok", [])
     assert rt.min_score() == 7.0
-    assert rt.post_interval_min() == 30 and rt.post_max_per_day() == 12
     assert rt.platform_enabled("tiktok") is False
     assert "não configurado" in await panel.handle("plat-youtube", [])
     assert rt.platform_enabled("youtube") is True  # não mexe no que não está configurado

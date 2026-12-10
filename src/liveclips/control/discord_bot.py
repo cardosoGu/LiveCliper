@@ -15,8 +15,7 @@ from ..core.models import State
 from .approval import ApprovalDesk, approval_custom_id, parse_custom_id
 from .channels import ensure_channels
 from .monitor import Monitor
-from .panel import (INTERVAL_OPTIONS, LIMIT_OPTIONS, PLATFORM_LABEL as PANEL_LABEL,
-                    SCORE_OPTIONS, Panel, PanelState)
+from .panel import PLATFORM_LABEL as PANEL_LABEL, SCORE_OPTIONS, Panel, PanelState
 
 log = logging.getLogger(__name__)
 
@@ -41,11 +40,6 @@ def build_panel_view(s: PanelState) -> discord.ui.View:
         custom_id="panel:score", row=1,
         options=[discord.SelectOption(label=f"nota mínima {v}", value=str(v),
                                       default=float(v) == s.min_score) for v in SCORE_OPTIONS]))
-    view.add_item(discord.ui.Select(
-        custom_id="panel:pace", row=2,
-        options=[discord.SelectOption(label=f"a cada {i} min · até {lim}/dia", value=f"{i}|{lim}",
-                                      default=(i, lim) == (s.interval, s.limit))
-                 for i in INTERVAL_OPTIONS for lim in LIMIT_OPTIONS]))
     return view
 
 
@@ -385,7 +379,6 @@ class DiscardModal(discord.ui.Modal, title="Descartar clipe"):
 
 
 _BUTTONS = (("✅ Aprovar", "approve", discord.ButtonStyle.success),
-            ("⚡ Agora", "now", discord.ButtonStyle.primary),
             ("✏️ Editar", "edit", discord.ButtonStyle.secondary),
             ("❌ Descartar", "discard", discord.ButtonStyle.danger))
 

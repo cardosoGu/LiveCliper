@@ -17,7 +17,7 @@ from .runtime import RuntimeSettings
 
 log = logging.getLogger(__name__)
 
-ACTIONS = ("approve", "now", "edit", "discard", "retry-instagram", "retry-youtube", "retry-tiktok")
+ACTIONS = ("approve", "edit", "discard", "retry-instagram", "retry-youtube", "retry-tiktok")
 PLATFORM_LABEL = {"instagram": "Reels", "youtube": "Shorts", "tiktok": "TikTok"}
 
 
@@ -197,18 +197,16 @@ class ApprovalDesk:
             return f"Esse clipe já foi decidido ({c.state.value})."
         group = self._group(c)
         note = " ".join((note or "").split())[:500]
-        if action in ("approve", "now", "discard"):
+        if action in ("approve", "discard"):
             self._learn(group[0], "descartado" if action == "discard" else "aprovado", note)
-        if action in ("approve", "now"):
+        if action == "approve":
             for p in group:
                 p.state = State.APPROVED
-                p.priority = 1 if action == "now" else 0
                 p.reason = None  # daqui em diante, reason guarda falhas de publicação
                 self.db.update(p)
             for p in group:
                 await self.on_status(p)
-            return ("⚡ Aprovado: publica agora (respeitando o limite diário)."
-                    if action == "now" else "✅ Aprovado: entrou na fila.")
+            return "✅ Aprovado: entrou na fila."
         if action == "discard":
             for p in group:
                 p.state = State.DISCARDED
@@ -288,8 +286,7 @@ class ApprovalDesk:
 
     def status_line(self, c: Candidate) -> str:
         if c.state is State.APPROVED:
-            line = ("⚡ aprovado — publicando agora" if c.priority
-                    else "✅ aprovado — na fila de publicação")
+            line = "✅ aprovado — na fila de publicação"
             if c.reason:
                 line += f" · última tentativa falhou: {c.reason}"
             return line
