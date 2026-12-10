@@ -45,7 +45,7 @@ esquerdo ocupando 1/4 da largura: {"x": 0, "y": 0.7, "w": 0.25, "h": 0.3}). Incl
 Use null se não houver webcam visível durante a maior parte do clipe, ou se a câmera for o vídeo
 inteiro (Just Chatting/IRL sem jogo na tela).
 series_recap: quando o prompt disser que é uma série, 1 frase curta (até ~40 caracteres, sem emoji) que situa
-quem cai direto na Parte 2 ou 3 (ex.: "A HISTÓRIA DO ASSALTO CONTINUA"); senão null.
+quem cai direto na Parte 2 (ex.: "A HISTÓRIA DO ASSALTO CONTINUA"); senão null.
 layout: "podcast" quando não há jogo na tela (conversa, podcast, Just Chatting, IRL); senão "game".
 subject: retângulo do rosto de quem mais fala (mesmo formato do facecam), ou null."""
 

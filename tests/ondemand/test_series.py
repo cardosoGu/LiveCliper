@@ -26,12 +26,10 @@ def test_long_topic_splits_in_two():
     _check(parts, words)
 
 
-def test_very_long_topic_splits_in_three():
+def test_too_long_for_two_parts_returns_none():
     words = make_words(n_sentences=60)
-    e = words[50 * 5 - 1]["end"]  # ~150 s
-    parts = split_parts(words, 0.0, e)
-    assert parts is not None and len(parts) == 3
-    _check(parts, words)
+    e = words[50 * 5 - 1]["end"]  # ~150 s: só caberia em 3 partes
+    assert split_parts(words, 0.0, e) is None
 
 
 def test_no_sentence_break_returns_none():
