@@ -234,3 +234,44 @@ def test_cam_only_filter_blurs_background_and_centers_the_cam():
     g = cam_only_filter(lay, "twitch.tv/a", "/w/subs_final.ass", "/w/title.ass")
     assert "boxblur" in g and "overlay=0:(H-h)/2" in g and lay.cam.crop() in g
     assert g.count("subtitles=") == 2 and g.endswith("[v]")
+
+
+async def test_render_split_face_check_failure_keeps_title_and_series_badge(tmp_path: Path, monkeypatch):
+    """Rosto fora do recorte: refaz em tela cheia (sem recorte de webcam) mantendo título e selo,
+    em vez de levantar e perder os dois no layout simples."""
+    from liveclips.ai.verdict import FaceCam
+    from liveclips.processing import ffmpeg as ff
+    from liveclips.processing.ffmpeg import split_filter
+    from liveclips.processing.layout import split_layout
+
+    calls: list[tuple] = []
+
+    async def fake_run(*args, **kw):
+        calls.append(args)
+
+    async def fake_dims(_src):
+        return 1920, 1080
+
+    async def fake_duration(_src):
+        return 20.0
+
+    async def no_face(_src, _region):
+        return False
+
+    monkeypatch.setattr(ff, "run", fake_run)
+    monkeypatch.setattr(ff, "probe_dimensions", fake_dims)
+    monkeypatch.setattr(ff, "probe_duration", fake_duration)
+    monkeypatch.setattr(ff, "face_in_crop", no_face)
+
+    dst = tmp_path / "final.mp4"
+    cam = FaceCam(x=0.0, y=0.05, w=0.3, h=0.4)
+    await ff.render_split(tmp_path / "raw.mp4", dst, "credito", None, "O CHAT NÃO PERDOOU", cam,
+                          series=(1, 2))
+
+    assert len(calls) == 1
+    graph = calls[0][calls[0].index("-filter_complex") + 1]
+    ttl = (tmp_path / "title.ass").as_posix()
+    ser = (tmp_path / "series.ass").as_posix()
+    assert (tmp_path / "title.ass").exists() and (tmp_path / "series.ass").exists()
+    assert graph == split_filter(split_layout(1920, 1080, None), "credito", None, ttl,
+                                 extra_ass=[ser])

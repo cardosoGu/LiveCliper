@@ -265,7 +265,11 @@ async def render_split(src: Path, dst: Path, credit: str, subs_path: Path | None
     region = cam_only.cam if cam_only else (lay.cam if lay.cam is not None
                                             else (lay.game if mode == "podcast" else None))
     if region is not None and not await face_in_crop(src, region):
-        raise MediaError("rosto do streamer fora do recorte")
+        # o recorte errou o streamer: tela cheia, mas ainda com título, legenda e selo
+        log.warning("rosto do streamer fora do recorte; usando a tela cheia")
+        cam_only = None
+        lay = split_layout(src_w, src_h, None)
+        caption_y, title_y = lay.caption_y, lay.title_y
     subs = None
     if subs_path and Path(subs_path).exists():
         subs = dst.with_name("subs_final.ass")
