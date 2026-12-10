@@ -144,6 +144,10 @@ def title_ass(title: str, center_y: int) -> str | None:
 
 
 NEXT_CARD_SECONDS = 1.5
+# Selo "PARTE N/M": abaixo da barra do app (o topo, y<~190, fica sob "Seguindo | Para você" no
+# TikTok/Reels) e acima do bloco do título (2 linhas, centrado em y=384, começa em ~280).
+SERIES_BADGE_Y = 215
+SERIES_SIZE = 72
 
 
 def _ass_time(t: float) -> str:
@@ -156,7 +160,7 @@ def series_ass(part: int, parts: int, duration: float) -> str:
     "VEJA A PARTE N+1 NO PERFIL" no centro nos últimos 1,5 s. Sem emoji (a fonte não desenha)."""
     end = _ass_time(duration)
     events = [f"Dialogue: 2,0:00:00.00,{end},Series,,0,0,0,,"
-              f"{{\\an5\\pos(540,110)}}PARTE {part}/{parts}"]
+              f"{{\\an5\\pos(540,{SERIES_BADGE_Y})\\c{TITLE_COLORS[1]}}}PARTE {part}/{parts}"]
     if part < parts:
         start = _ass_time(max(0.0, duration - NEXT_CARD_SECONDS))
         events.append(f"Dialogue: 2,{start},{end},Series,,0,0,0,,"
@@ -167,7 +171,7 @@ def series_ass(part: int, parts: int, duration: float) -> str:
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, "
         "BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, "
         "BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-        f"Style: Series,{TITLE_FONT},56,&H00FFFFFF,&H00FFFFFF,&H00000000,&HA0000000,"
+        f"Style: Series,{TITLE_FONT},{SERIES_SIZE},&H00FFFFFF,&H00FFFFFF,&H00000000,&HA0000000,"
         "-1,0,0,0,100,100,0,0,1,6,4,5,40,40,0,1",
         "", "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
