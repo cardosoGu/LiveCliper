@@ -26,7 +26,7 @@ class _Log(list):
 
 class Notes:
     def __init__(self):
-        self.progress, self.finished = _Log("p"), _Log("f")
+        self.progress, self.finished, self.cancelled = _Log("p"), _Log("f"), _Log("c")
 
 
 def words(n=200):
@@ -360,3 +360,40 @@ async def test_series_with_failed_part_is_not_released(db, tmp_path):
     assert all(c.state is State.FAILED and c.reason == CUTTING_REASON for c in cands)
     job = db.get_job(jid)
     assert job["state"] == "failed" and "não consegui recortar" in notes.finished[-1][2]
+
+
+async def test_cancel_kills_the_running_job(db, tmp_path):
+    import asyncio
+
+    r, notes, calls = make(db, tmp_path)
+    started = asyncio.Event()
+
+    async def stuck_audio(url, dest, start=None, end=None, live=False, http=None):
+        started.set()
+        await asyncio.sleep(3600)  # download que nunca termina
+
+    r.ops.download_audio = stuck_audio
+    jid = r.enqueue("u", "", None, None)
+    job = db.next_job()
+    run = asyncio.create_task(r._run_job(job))
+    await asyncio.wait_for(started.wait(), 5)
+    assert db.get_job(jid)["state"] == "running"
+    assert "Cancelando" in r.request_cancel(jid)
+    await asyncio.wait_for(run, 10)  # a tarefa foi morta, não esperou o download
+    await r.sweep_cancelled()
+    assert db.get_job(jid)["state"] == "cancelled"
+    assert [n[0] for n in notes.cancelled] == [jid]
+    assert not (tmp_path / "jobs" / str(jid)).exists()
+
+
+async def test_cancel_queued_job_and_discard_its_cuts(db, tmp_path):
+    r, notes, calls = make(db, tmp_path)
+    jid = r.enqueue("u", "", None, None)
+    await r.process(db.get_job(jid))  # deixa um corte DETECTED
+    db.update_job(jid, state="evaluating")
+    r.request_cancel(jid)
+    await r.sweep_cancelled()
+    [c] = db.job_candidates(jid)
+    assert c.state is State.DISCARDED and c.raw_path is None
+    assert db.next_job() is None
+    assert "terminou" in r.request_cancel(jid) or "já" in r.request_cancel(jid)

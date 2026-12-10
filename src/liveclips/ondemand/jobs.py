@@ -8,7 +8,7 @@ import shutil
 from dataclasses import asdict, dataclass
 from datetime import timedelta
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Awaitable, Callable, Protocol
 
 import numpy as np
 
@@ -27,12 +27,14 @@ from .topics import Topic, choose_topics
 log = logging.getLogger(__name__)
 
 CUTTING_REASON = "recortando (sob demanda)"
+FINAL_JOB_STATES = {"done", "failed", "cancelled", "cancelling"}
 DONE_STATES = {State.AWAITING_APPROVAL, State.APPROVED, State.PUBLISHED, State.DISCARDED}
 
 
 class JobNotifier(Protocol):
     async def progress(self, job: dict, text: str) -> None: ...
     async def finished(self, job: dict, ok: bool, text: str) -> None: ...
+    async def cancelled(self, job: dict) -> None: ...
 
 
 class LogJobNotifier:
@@ -42,17 +44,23 @@ class LogJobNotifier:
     async def finished(self, job, ok, text):
         log.info("[sob demanda #%s] %s %s", job["id"], "✅" if ok else "❌", text)
 
+    async def cancelled(self, job):
+        log.info("[sob demanda #%s] 🛑 cancelado", job["id"])
+
+
+Op = Callable[..., Awaitable[Any]]
+
 
 @dataclass
 class OnDemandOps:
-    probe: object = ingest.probe
-    download_audio: object = ingest.download_audio
-    download_section: object = ingest.download_section
-    fetch_chat: object = ingest.fetch_youtube_chat
-    transcribe: object = None  # ligado no __init__ do runner (precisa da chave do Groq)
-    rms: object = signals.rms_db_per_second
-    topics: object = choose_topics
-    probe_dims: object = probe_dimensions
+    probe: Op = ingest.probe
+    download_audio: Op = ingest.download_audio
+    download_section: Op = ingest.download_section
+    fetch_chat: Op = ingest.fetch_youtube_chat
+    transcribe: Op | None = None  # ligado no __init__ do runner (precisa da chave do Groq)
+    rms: Op = signals.rms_db_per_second
+    topics: Op = choose_topics
+    probe_dims: Op = probe_dimensions
 
 
 class JobFailed(Exception):
@@ -97,6 +105,50 @@ class OnDemandRunner:
         j = running[0]
         return (f'🔗 Sob demanda: processando "{j["title"] or j["url"]}" '
                 f'({j["progress"] or "começando"}) · {waiting} na fila')
+
+    def request_cancel(self, job_id: int) -> str:
+        """Pede o cancelamento (vale para qualquer etapa); o `run` mata o que estiver
+        rodando e `sweep_cancelled` limpa. Só grava no banco, então sobrevive a reinício."""
+        job = self.db.get_job(job_id)
+        if job is None:
+            return "Job não encontrado."
+        if job["state"] in FINAL_JOB_STATES:
+            return f"Esse job já terminou ({job['state']})."
+        self.db.update_job(job_id, state="cancelling", progress="🛑 cancelando…")
+        return "🛑 Cancelando…"
+
+    async def sweep_cancelled(self) -> None:
+        for job in self.db.jobs_in(["cancelling"]):
+            for c in self.db.job_candidates(job["id"]):
+                if c.state in (State.DETECTED, State.PROCESSING, State.FAILED):
+                    c.state, c.reason = State.DISCARDED, "job cancelado"
+                    shutil.rmtree(self.media_dir / str(c.id), ignore_errors=True)
+                    c.raw_path = c.vertical_path = None
+                    self.db.update(c)
+            shutil.rmtree(self.jobs_dir / str(job["id"]), ignore_errors=True)
+            self.db.update_job(job["id"], state="cancelled", progress="🛑 cancelado", error=None)
+            try:
+                await self.notifier.cancelled(self.db.get_job(job["id"]))
+            except Exception as e:
+                log.warning("aviso de cancelamento do job %s não enviado: %s", job["id"], e)
+
+    async def _run_job(self, job: dict) -> None:
+        """Roda o job como tarefa e a mata se o admin pedir o cancelamento."""
+        task = asyncio.create_task(self.process(job))
+        try:
+            while True:
+                done, _ = await asyncio.wait({task}, timeout=2)
+                if done:
+                    task.result()
+                    return
+                current = self.db.get_job(job["id"])
+                if current is None or current["state"] == "cancelling":
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+                    return
+        except asyncio.CancelledError:  # o runner todo parou (reinício)
+            task.cancel()
+            raise
 
     def requeue_waiting(self) -> None:
         limit = self.now_fn() - timedelta(seconds=self.ai_retry_s)
@@ -386,9 +438,10 @@ class OnDemandRunner:
             try:
                 self.requeue_waiting()
                 await self.check_evaluating()
+                await self.sweep_cancelled()
                 job = self.db.next_job()
                 if job is not None:
-                    await self.process(job)
+                    await self._run_job(job)
                     continue
             except asyncio.CancelledError:
                 raise

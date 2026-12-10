@@ -27,6 +27,9 @@ async def run(*cmd: str, timeout: float = 300) -> str:
     except asyncio.TimeoutError:
         proc.kill()
         raise MediaError(f"{cmd[0]}: tempo esgotado")
+    except asyncio.CancelledError:  # job cancelado: não deixa o yt-dlp/ffmpeg órfão
+        proc.kill()
+        raise
     if proc.returncode != 0:
         raise MediaError(f"{cmd[0]} falhou ({proc.returncode}): "
                          f"{err.decode(errors='ignore')[-500:]}")

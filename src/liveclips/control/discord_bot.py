@@ -55,6 +55,24 @@ def build_platforms_view(s: PanelState) -> discord.ui.View:
 
 
 DISMISS_THREAD_ID = "job:dismiss"
+CANCEL_JOB_PREFIX = "job:cancel:"
+
+
+def cancel_view(job_id: int) -> discord.ui.View:
+    view = discord.ui.View(timeout=None)
+    view.add_item(discord.ui.Button(label="🛑 Cancelar", style=discord.ButtonStyle.danger,
+                                    custom_id=f"{CANCEL_JOB_PREFIX}{job_id}"))
+    return view
+
+
+async def remove_thread(thread) -> None:
+    """Apaga a thread; sem "Gerenciar Tópicos", só arquiva."""
+    try:
+        await thread.delete()
+    except discord.Forbidden:
+        await thread.edit(archived=True)
+    except discord.HTTPException as e:
+        log.warning("thread não removida: %s", e)
 
 
 class DiscordBot:
@@ -109,7 +127,7 @@ class DiscordBot:
             thread = await message.create_thread(name=f"Cortes #{job_id}")
             pos = self.ondemand.queue_position(job_id)
             status = await thread.send(f"⏳ na fila (posição {pos})" if pos > 1
-                                       else "⏳ começando…")
+                                       else "⏳ começando…", view=cancel_view(job_id))
             self.db.update_job(job_id, thread_id=thread.id, status_message_id=status.id)
         except discord.HTTPException as e:
             log.warning("não deu para abrir a thread do job %s: %s", job_id, e)
@@ -233,12 +251,17 @@ class DiscordBot:
             return
         if custom_id == DISMISS_THREAD_ID:
             await interaction.response.defer()
+            await remove_thread(interaction.channel)
+            return
+        if custom_id.startswith(CANCEL_JOB_PREFIX):
+            await interaction.response.defer(ephemeral=True)
             try:
-                await interaction.channel.delete()
-            except discord.Forbidden:  # sem "Gerenciar Tópicos": arquiva
-                await interaction.channel.edit(archived=True)
-            except discord.HTTPException as e:
-                log.warning("thread não removida: %s", e)
+                msg = (self.ondemand.request_cancel(int(custom_id.removeprefix(CANCEL_JOB_PREFIX)))
+                       if self.ondemand is not None else "Sob demanda indisponível.")
+            except Exception as e:
+                log.exception("cancelar job falhou")
+                msg = f"Erro: {e}"
+            await interaction.followup.send(msg[:2000], ephemeral=True)
             return
         if custom_id.startswith("panel:") and self.panel is not None:
             action = custom_id.removeprefix("panel:")
@@ -414,8 +437,34 @@ class DiscordJobNotifier:
         await asyncio.wait_for(self.bot._ready.wait(), timeout=120)
         thread = await self._channel(job["thread_id"])
         msg = await thread.fetch_message(job["status_message_id"])
-        await msg.edit(content=text[:2000], **({"view": view} if view else {}))
+        await msg.edit(content=text[:2000], view=view or cancel_view(job["id"]))
         self._last[job["id"]] = text
+
+    async def cancelled(self, job):
+        """Troca o ⏳ por 🛑 na mensagem do link e apaga a thread do job."""
+        try:  # no arranque o sweep roda antes do login: espera o Discord conectar
+            await asyncio.wait_for(self.bot._ready.wait(), timeout=120)
+        except asyncio.TimeoutError:
+            log.warning("Discord indisponível: job %s cancelado sem limpar a thread",
+                        job.get("id"))
+            return
+        try:
+            if job.get("channel_id") and job.get("message_id"):
+                channel = await self._channel(job["channel_id"])
+                msg = await channel.fetch_message(job["message_id"])
+                try:
+                    await msg.remove_reaction("⏳", self.bot.client.user)
+                except discord.HTTPException:
+                    pass
+                await msg.add_reaction("🛑")
+        except Exception as e:
+            log.warning("reação do job %s não trocada: %s", job.get("id"), e)
+        try:
+            if job.get("thread_id"):
+                await remove_thread(await self._channel(job["thread_id"]))
+        except Exception as e:
+            log.warning("thread do job %s não removida: %s", job.get("id"), e)
+        self._last.pop(job["id"], None)
 
     async def finished(self, job, ok, text):
         try:
