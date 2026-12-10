@@ -33,12 +33,10 @@ def channel_key(text: str) -> str:
     return " ".join(t.removeprefix("@").lower().split())
 
 
-FIELD_CAP = 300
+FIELD_CAP = 700
 BLOCK_CAP = 1000
 
-_LABELS = (("Humor e comunidade", "humor"),
-           ("Amigos e rivais", "rivals"),
-           ("O que NÃO funciona nesse canal", "avoid"))
+_LABELS = (("O que gera os cortes nesse canal", "humor"),)
 
 
 def _cut(text: str, n: int) -> str:

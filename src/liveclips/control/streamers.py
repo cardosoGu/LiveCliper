@@ -4,7 +4,7 @@ from __future__ import annotations
 from ..ai.streamers import channel_key
 from ..core.db import DB
 
-LIMITS = {"name": 80, "humor": 600, "rivals": 400, "avoid": 400}
+LIMITS = {"name": 80, "humor": 700}  # "humor" guarda a descrição do que gera os cortes
 
 
 class StreamerDesk:
@@ -26,7 +26,7 @@ class StreamerDesk:
         """O que aparece no formulário de edição: exatamente as chaves guardadas."""
         return "\n".join(k for k in streamer["handles"].split("\n") if k)
 
-    def save(self, name: str, handles_text: str, humor: str, rivals: str, avoid: str,
+    def save(self, name: str, handles_text: str, description: str,
              streamer_id: int | None = None) -> str:
         name = " ".join((name or "").split())
         if not name:
@@ -38,9 +38,7 @@ class StreamerDesk:
             if other["id"] != streamer_id and mine & theirs:
                 return f"Esse canal já está cadastrado em \"{other['name']}\"."
         fields = dict(name=name[:LIMITS["name"]], handles="\n".join(keys),
-                      humor=(humor or "").strip()[:LIMITS["humor"]],
-                      rivals=(rivals or "").strip()[:LIMITS["rivals"]],
-                      avoid=(avoid or "").strip()[:LIMITS["avoid"]])
+                      humor=(description or "").strip()[:LIMITS["humor"]])
         if streamer_id is None:
             self.db.add_streamer(**fields)
             return f"✅ {name} cadastrado." + self._handle_warning(keys)

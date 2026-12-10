@@ -481,7 +481,7 @@ class EditModal(discord.ui.Modal, title="Editar clipe"):
 
 
 class StreamerModal(discord.ui.Modal, title="Streamer"):
-    """Cadastro (ou edição) de um streamer; o Discord limita a 5 campos."""
+    """Cadastro (ou edição) de um streamer: nome, canal e o que gera os cortes."""
 
     def __init__(self, desk: StreamerDesk, refresh, streamer: dict | None = None):
         super().__init__(timeout=900)
@@ -491,28 +491,20 @@ class StreamerModal(discord.ui.Modal, title="Streamer"):
         self.name_in = discord.ui.TextInput(label="Nome", default=s.get("name", "")[:80],
                                             max_length=80)
         self.handles_in = discord.ui.TextInput(
-            label="Canais (um por linha: @handle, link ou nome)",
+            label="Canal (@handle ou link, um por linha)",
             default=desk.handles_text(s)[:400] if s else "", style=para, max_length=400,
             required=False)
         self.humor_in = discord.ui.TextInput(
-            label="Humor e comunidade (memes, piadas internas)", default=s.get("humor", "")[:600],
-            style=para, max_length=600, required=False)
-        self.rivals_in = discord.ui.TextInput(
-            label="Amigos e rivais", default=s.get("rivals", "")[:400], style=para,
-            max_length=400, required=False)
-        self.avoid_in = discord.ui.TextInput(
-            label="O que NÃO funciona nesse canal", default=s.get("avoid", "")[:400], style=para,
-            max_length=400, required=False)
-        for item in (self.name_in, self.handles_in, self.humor_in, self.rivals_in,
-                     self.avoid_in):
+            label="O que gera os cortes nesse canal", default=s.get("humor", "")[:700],
+            style=para, max_length=700, required=False)
+        for item in (self.name_in, self.handles_in, self.humor_in):
             self.add_item(item)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
         try:
             msg = self.desk.save(str(self.name_in.value), str(self.handles_in.value),
-                                 str(self.humor_in.value), str(self.rivals_in.value),
-                                 str(self.avoid_in.value),
+                                 str(self.humor_in.value),
                                  streamer_id=self.streamer["id"] if self.streamer else None)
         except Exception as e:
             log.exception("salvar o streamer falhou")

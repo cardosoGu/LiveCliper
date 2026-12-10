@@ -25,8 +25,7 @@ def test_channel_key_normalizes_handles_and_links(text, key):
 
 
 def test_streamer_crud_and_lookup(db):
-    sid = db.add_streamer(name="El Gato", handles="elgato\nel gato", humor="o chat zoa ele",
-                          rivals="Xerex", avoid="papo de bastidor")
+    sid = db.add_streamer(name="El Gato", handles="elgato\nel gato", humor="o chat zoa ele")
     assert db.get_streamer(sid)["name"] == "El Gato"
     assert db.find_streamer(["outro", "elgato"])["id"] == sid
     assert db.find_streamer(["ninguem", ""]) is None
@@ -44,11 +43,10 @@ def test_list_streamers_is_sorted_by_name_ignoring_case(db):
 
 
 def test_block_for_registered_channel(db):
-    db.add_streamer(name="El Gato", handles="elgato", humor="o chat vive zoando ele",
-                    rivals="Xerex é o amigo de treta", avoid="papo de bastidor")
+    db.add_streamer(name="El Gato", handles="elgato", humor="o chat vive zoando ele")
     block = streamer_block(db, "elgato")
     assert "CONTEXTO DO CANAL — El Gato" in block
-    assert "o chat vive zoando ele" in block and "Xerex" in block and "bastidor" in block
+    assert "O que gera os cortes nesse canal: o chat vive zoando ele" in block
     assert "regras de segurança" in block  # o cadastro nunca afrouxa a segurança
 
 
@@ -65,9 +63,9 @@ def test_block_is_empty_without_registration_or_without_fields(db):
 
 
 def test_block_is_capped(db):
-    db.add_streamer(name="Longo", handles="longo", humor="a" * 5000, rivals="b" * 5000,
-                    avoid="c" * 5000)
+    db.add_streamer(name="Longo", handles="longo", humor="a" * 5000)
     assert len(streamer_block(db, "longo")) <= BLOCK_CAP
+    assert "a" * 700 in streamer_block(db, "longo")  # a descrição inteira cabe (700)
 
 
 def test_block_matches_the_registered_name_even_without_handles(db):

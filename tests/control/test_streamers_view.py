@@ -36,7 +36,7 @@ async def test_refresh_failure_after_a_good_save_is_not_reported_as_save_error()
     desk.save.return_value = "✅ X cadastrado."
     refresh = AsyncMock(side_effect=RuntimeError("boom"))
     modal = StreamerModal(desk, refresh)
-    for f in (modal.name_in, modal.handles_in, modal.humor_in, modal.rivals_in, modal.avoid_in):
+    for f in (modal.name_in, modal.handles_in, modal.humor_in):
         f._value = "x"
     interaction = MagicMock()
     interaction.response.defer = AsyncMock()
@@ -44,3 +44,11 @@ async def test_refresh_failure_after_a_good_save_is_not_reported_as_save_error()
     await modal.on_submit(interaction)
     sent = interaction.followup.send.call_args.args[0]
     assert "cadastrado" in sent and "lista não atualizada" in sent and "Erro" not in sent
+
+
+def test_modal_has_only_three_fields_name_channel_and_what_makes_the_clips():
+    desk = MagicMock()
+    desk.handles_text.return_value = ""
+    modal = StreamerModal(desk, AsyncMock())
+    assert [c.label for c in modal.children] == [
+        "Nome", "Canal (@handle ou link, um por linha)", "O que gera os cortes nesse canal"]
