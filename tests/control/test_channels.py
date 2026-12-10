@@ -52,12 +52,14 @@ async def test_recreates_deleted_channel_in_existing_category(db):
 
 async def test_uses_channels_given_by_id_without_creating(db):
     g = FakeGuild()
-    for cid, name in ((11, "aprovacao-clipes"), (12, "realtime"), (13, "links"), (14, "logs")):
+    for cid, name in ((11, "aprovacao-clipes"), (12, "realtime"), (13, "links"), (14, "logs"),
+                      (15, "streamers")):
         g.channels[cid] = FakeChannel(cid, name)
-    preset = {"aprovação": 11, "painel": 12, "gerar-clipes": 13, "logs": 14}
+    preset = {"aprovação": 11, "painel": 12, "gerar-clipes": 13, "streamers": 15,
+              "logs": 14}
     found = await ensure_channels(g, db, preset)
     assert {k: v.id for k, v in found.items()} == preset
-    assert g.categories == [] and len(g.channels) == 4  # nada foi criado
+    assert g.categories == [] and len(g.channels) == 5  # nada foi criado
     assert db.kv_get("discord_channel:aprovação") == "11"
 
 

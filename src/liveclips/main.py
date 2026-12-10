@@ -125,6 +125,9 @@ async def amain() -> None:
         panel = Panel(runtime, [p.name for p in publishers], panel_status)
         if bot is not None:
             bot.attach_panel(panel)
+            from .control.streamers import StreamerDesk
+
+            bot.attach_streamers(StreamerDesk(db))
 
         await media_server.start()
         jobs = {

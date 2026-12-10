@@ -6,7 +6,7 @@ from __future__ import annotations
 from ..core.db import DB
 
 CATEGORY = "Live Clips"
-CHANNELS = ("painel", "gerar-clipes", "aprovação", "logs")
+CHANNELS = ("painel", "gerar-clipes", "aprovação", "streamers", "logs")
 
 
 async def ensure_channels(guild, db: DB, preset: dict[str, int] | None = None) -> dict:

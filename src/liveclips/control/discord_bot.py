@@ -16,6 +16,7 @@ from .approval import ApprovalDesk, approval_custom_id, parse_custom_id
 from .channels import ensure_channels
 from .monitor import Monitor
 from .panel import PLATFORM_LABEL as PANEL_LABEL, SCORE_OPTIONS, Panel, PanelState
+from .streamers import StreamerDesk
 
 log = logging.getLogger(__name__)
 
@@ -54,6 +55,33 @@ def build_platforms_view(s: PanelState) -> discord.ui.View:
     return view
 
 
+STREAMER_ADD_ID = "streamer:add"
+STREAMER_PICK_ID = "streamer:pick"
+STREAMER_EDIT_PREFIX = "streamer:edit:"
+STREAMER_DEL_PREFIX = "streamer:del:"
+
+
+def build_streamers_view(streamers: list[dict]) -> discord.ui.View:
+    view = discord.ui.View(timeout=None)
+    view.add_item(discord.ui.Button(label="➕ Cadastrar streamer", custom_id=STREAMER_ADD_ID,
+                                    style=discord.ButtonStyle.success, row=0))
+    if streamers:  # o Discord não aceita seletor sem opções (e no máximo 25)
+        view.add_item(discord.ui.Select(
+            custom_id=STREAMER_PICK_ID, row=1, placeholder="Editar ou remover…",
+            options=[discord.SelectOption(label=s["name"][:100], value=str(s["id"]))
+                     for s in streamers[:25]]))
+    return view
+
+
+def streamer_actions_view(sid: int) -> discord.ui.View:
+    view = discord.ui.View(timeout=None)
+    view.add_item(discord.ui.Button(label="✏️ Editar", style=discord.ButtonStyle.secondary,
+                                    custom_id=f"{STREAMER_EDIT_PREFIX}{sid}"))
+    view.add_item(discord.ui.Button(label="🗑️ Remover", style=discord.ButtonStyle.danger,
+                                    custom_id=f"{STREAMER_DEL_PREFIX}{sid}"))
+    return view
+
+
 DISMISS_THREAD_ID = "job:dismiss"
 CANCEL_JOB_PREFIX = "job:cancel:"
 
@@ -88,10 +116,11 @@ class DiscordBot:
         self.channels: dict = {}
         self.desk: ApprovalDesk | None = None
         self.panel: Panel | None = None
+        self.streamers: StreamerDesk | None = None
         self._ready = asyncio.Event()
         self._channel: discord.abc.Messageable | None = None
         self._panel_lock = asyncio.Lock()  # refresh_panel concorrente duplicaria a mensagem
-        self._warned_no_panel = False
+        self._warned_no_channel: set[str] = set()
         self.ondemand = None
         self._build_client()
 
@@ -142,12 +171,58 @@ class DiscordBot:
     def attach_panel(self, panel: Panel) -> None:
         self.panel = panel
 
-    async def _panel_message(self, key: str, content: str, view: discord.ui.View) -> None:
-        channel = self.channels.get("painel")
+    def attach_streamers(self, desk: StreamerDesk) -> None:
+        self.streamers = desk
+
+    async def refresh_streamers(self) -> None:
+        if self.streamers is None:
+            return
+        await asyncio.wait_for(self._ready.wait(), timeout=120)
+        await self._panel_message("streamers:message_id", self.streamers.list_text(),
+                                  build_streamers_view(self.db.list_streamers()),
+                                  channel_name="streamers")
+
+    async def _streamer_action(self, interaction: discord.Interaction, custom_id: str) -> None:
+        desk = self.streamers
+        if custom_id == STREAMER_ADD_ID:
+            await interaction.response.send_modal(StreamerModal(desk, self.refresh_streamers))
+            return
+        if custom_id == STREAMER_PICK_ID:
+            values = (interaction.data or {}).get("values") or ["0"]
+            s = self.db.get_streamer(int(values[0]))
+            if s is None:
+                await interaction.response.send_message("Esse streamer não existe mais.",
+                                                        ephemeral=True)
+                return
+            await interaction.response.send_message(f"**{s['name']}**",
+                                                    view=streamer_actions_view(s["id"]),
+                                                    ephemeral=True)
+            return
+        if custom_id.startswith(STREAMER_EDIT_PREFIX):
+            s = self.db.get_streamer(int(custom_id.removeprefix(STREAMER_EDIT_PREFIX)))
+            if s is None:
+                await interaction.response.send_message("Esse streamer não existe mais.",
+                                                        ephemeral=True)
+                return
+            await interaction.response.send_modal(StreamerModal(desk, self.refresh_streamers, s))
+            return
+        if custom_id.startswith(STREAMER_DEL_PREFIX):
+            await interaction.response.defer(ephemeral=True)
+            msg = desk.remove(int(custom_id.removeprefix(STREAMER_DEL_PREFIX)))
+            try:
+                await self.refresh_streamers()
+            except Exception:
+                log.exception("lista de streamers não atualizada")
+            await interaction.followup.send(msg[:2000], ephemeral=True)
+
+    async def _panel_message(self, key: str, content: str, view: discord.ui.View,
+                             channel_name: str = "painel") -> None:
+        channel = self.channels.get(channel_name)
         if channel is None:
-            if not self._warned_no_panel:
-                self._warned_no_panel = True
-                log.warning("canal #painel não encontrado: painel não será publicado")
+            if channel_name not in self._warned_no_channel:
+                self._warned_no_channel.add(channel_name)
+                log.warning("canal #%s não encontrado: mensagem não será publicada",
+                            channel_name)
             return
         saved = self.db.kv_get(key)
         if saved:
@@ -188,6 +263,12 @@ class DiscordBot:
                 raise
             except Exception:
                 log.exception("painel não atualizado")
+            try:
+                await self.refresh_streamers()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("lista de streamers não atualizada")
             await asyncio.sleep(60)
 
     # --- transporte -------------------------------------------------------
@@ -262,6 +343,9 @@ class DiscordBot:
                 log.exception("cancelar job falhou")
                 msg = f"Erro: {e}"
             await interaction.followup.send(msg[:2000], ephemeral=True)
+            return
+        if custom_id.startswith("streamer:") and self.streamers is not None:
+            await self._streamer_action(interaction, custom_id)
             return
         if custom_id.startswith("panel:") and self.panel is not None:
             action = custom_id.removeprefix("panel:")
@@ -386,6 +470,47 @@ class EditModal(discord.ui.Modal, title="Editar clipe"):
                                        str(self.caption_input.value))
         except Exception as e:
             log.exception("salvar edição do clipe %s falhou", self.candidate_id)
+            msg = f"Erro ao salvar: {e}"
+        await interaction.followup.send(msg[:2000], ephemeral=True)
+
+
+class StreamerModal(discord.ui.Modal, title="Streamer"):
+    """Cadastro (ou edição) de um streamer; o Discord limita a 5 campos."""
+
+    def __init__(self, desk: StreamerDesk, refresh, streamer: dict | None = None):
+        super().__init__(timeout=900)
+        self.desk, self.refresh, self.streamer = desk, refresh, streamer
+        s = streamer or {}
+        para = discord.TextStyle.paragraph
+        self.name_in = discord.ui.TextInput(label="Nome", default=s.get("name", ""),
+                                            max_length=80)
+        self.handles_in = discord.ui.TextInput(
+            label="Canais (um por linha: @handle, link ou nome)",
+            default=desk.handles_text(s) if s else "", style=para, max_length=400,
+            required=False)
+        self.humor_in = discord.ui.TextInput(
+            label="Humor e comunidade (memes, piadas internas)", default=s.get("humor", ""),
+            style=para, max_length=600, required=False)
+        self.rivals_in = discord.ui.TextInput(
+            label="Amigos e rivais", default=s.get("rivals", ""), style=para,
+            max_length=400, required=False)
+        self.avoid_in = discord.ui.TextInput(
+            label="O que NÃO funciona nesse canal", default=s.get("avoid", ""), style=para,
+            max_length=400, required=False)
+        for item in (self.name_in, self.handles_in, self.humor_in, self.rivals_in,
+                     self.avoid_in):
+            self.add_item(item)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True)
+        try:
+            msg = self.desk.save(str(self.name_in.value), str(self.handles_in.value),
+                                 str(self.humor_in.value), str(self.rivals_in.value),
+                                 str(self.avoid_in.value),
+                                 streamer_id=self.streamer["id"] if self.streamer else None)
+            await self.refresh()
+        except Exception as e:
+            log.exception("salvar o streamer falhou")
             msg = f"Erro ao salvar: {e}"
         await interaction.followup.send(msg[:2000], ephemeral=True)
 
