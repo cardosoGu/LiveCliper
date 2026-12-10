@@ -136,10 +136,12 @@ async def download_audio(url: str, dest: Path, run=run, start: float | None = No
         async with _client(http) as c:
             return await ytlive.download_live_audio(url, dest, start or 0.0, end or 0.0, c,
                                                     run=run)
+    # Sem faixa só de áudio (Kick, por ex.) cai no menor vídeo: o áudio vira MP3 de 48 kbps
+    # de qualquer jeito e baixar o vídeo em alta qualidade só gasta tempo e disco.
     opts: list[str] = []
     if start is not None and end is not None:
         opts += ["--download-sections", f"*{start:.2f}-{end:.2f}"]
-    await run(*_yt("yt-dlp", "--no-playlist", "--quiet", "-f", "bestaudio/best", "-x",
+    await run(*_yt("yt-dlp", "--no-playlist", "--quiet", "-f", "bestaudio/worst", "-x",
               "--audio-format", "mp3", "--audio-quality", "48K", "--postprocessor-args",
               "ffmpeg:-ac 1 -ar 16000 -b:a 48k", *opts,
               "-o", str(dest.with_suffix(".%(ext)s")), "--", url), timeout=3600)

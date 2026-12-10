@@ -53,7 +53,7 @@ async def test_probe_and_downloads_build_yt_dlp_commands(tmp_path):
     m = await probe("https://youtu.be/abc", run=run)
     assert m.title == "Podpah #1"
     audio = await download_audio("https://youtu.be/abc", tmp_path / "audio.mp3", run=run)
-    assert audio.exists() and "-x" in calls[1] and "bestaudio/best" in calls[1]
+    assert audio.exists() and "-x" in calls[1] and "bestaudio/worst" in calls[1]
     sec = await download_section("https://youtu.be/abc", 10, 40.5, tmp_path / "raw.mp4", run=run)
     assert sec == tmp_path / "raw.mp4"
     assert "*10.00-40.50" in calls[2] and "--force-keyframes-at-cuts" in calls[2]
