@@ -1,0 +1,63 @@
+"""Confere, antes de renderizar, se o rosto do streamer cabe no recorte escolhido pela IA."""
+from __future__ import annotations
+
+import asyncio
+import logging
+from pathlib import Path
+
+from .layout import Rect
+
+log = logging.getLogger(__name__)
+
+Box = tuple[int, int, int, int]  # x, y, w, h em pixels do vídeo original
+SAMPLES = 4
+MIN_SHARE = 0.5  # metade dos quadros (com rosto) precisa ter um rosto dentro do recorte
+
+
+def face_boxes(video: Path, samples: int = SAMPLES) -> list[list[Box]]:
+    """Rostos frontais de cada quadro amostrado (lista vazia = nenhum rosto naquele quadro)."""
+    import cv2
+
+    cap = cv2.VideoCapture(str(video))
+    try:
+        total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        det = cv2.CascadeClassifier(
+            cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+        out: list[list[Box]] = []
+        for k in range(samples):
+            cap.set(cv2.CAP_PROP_POS_FRAMES, int(total * (k + 0.5) / samples))
+            ok, frame = cap.read()
+            if not ok:
+                out.append([])
+                continue
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            found = det.detectMultiScale(gray, 1.1, 5, minSize=(60, 60))
+            out.append([tuple(int(v) for v in f) for f in found])
+        return out
+    finally:
+        cap.release()
+
+
+def share_inside(frames: list[list[Box]], crop: Rect) -> float | None:
+    """Fração dos quadros com rosto em que algum rosto tem o centro dentro de `crop`.
+    None se nenhum rosto foi detectado (não dá para opinar)."""
+    with_faces = [f for f in frames if f]
+    if not with_faces:
+        return None
+    hit = sum(any(crop.x <= x + w / 2 <= crop.x + crop.w and crop.y <= y + h / 2 <= crop.y + crop.h
+                  for x, y, w, h in f) for f in with_faces)
+    return hit / len(with_faces)
+
+
+async def face_in_crop(video: Path, crop: Rect, min_share: float = MIN_SHARE) -> bool:
+    """False só quando há rostos no vídeo e (quase) nenhum cai dentro do recorte."""
+    try:
+        frames = await asyncio.to_thread(face_boxes, video)
+    except Exception as e:  # sem OpenCV, vídeo ilegível…: confia na IA
+        log.info("checagem de rosto indisponível: %s", e)
+        return True
+    share = share_inside(frames, crop)
+    if share is not None and share < min_share:
+        log.warning("rosto fora do recorte %s em %s (%.0f%% dos quadros)", crop, video, share * 100)
+        return False
+    return True

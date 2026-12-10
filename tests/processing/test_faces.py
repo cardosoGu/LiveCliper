@@ -1,0 +1,28 @@
+from pathlib import Path
+
+from liveclips.processing import faces
+from liveclips.processing.layout import Rect
+
+CROP = Rect(100, 0, 300, 600)
+
+
+def test_share_inside_counts_frames_with_a_face_inside_the_crop():
+    assert faces.share_inside([[], []], CROP) is None
+    assert faces.share_inside([[(150, 100, 60, 60)], [(900, 100, 60, 60)]], CROP) == 0.5
+    assert faces.share_inside([[(900, 100, 60, 60), (150, 100, 60, 60)]], CROP) == 1.0
+
+
+async def test_face_outside_the_crop_is_rejected(monkeypatch):
+    monkeypatch.setattr(faces, "face_boxes", lambda v, samples=4: [[(900, 100, 60, 60)]] * 4)
+    assert await faces.face_in_crop(Path("x.mp4"), CROP) is False
+
+
+async def test_no_face_or_detector_failure_trusts_the_ai(monkeypatch):
+    monkeypatch.setattr(faces, "face_boxes", lambda v, samples=4: [[]] * 4)
+    assert await faces.face_in_crop(Path("x.mp4"), CROP) is True
+
+    def boom(v, samples=4):
+        raise RuntimeError("sem opencv")
+
+    monkeypatch.setattr(faces, "face_boxes", boom)
+    assert await faces.face_in_crop(Path("x.mp4"), CROP) is True

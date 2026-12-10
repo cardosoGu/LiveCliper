@@ -279,7 +279,7 @@ async def test_series_part_with_podcast_verdict_passes_series_and_layout(db, tmp
 
     subj = FaceCam(x=0.6, y=0.2, w=0.2, h=0.4)
     v = Verdict(score=8, safe=True, reason="r", title="t", caption="c",
-                hashtags=["#x"], layout="podcast", subject=subj)
+                hashtags=["#x"], layout="podcast", subject=subj, screen_relevant=False)
     raw = tmp_path / "raw.mp4"
     raw.write_bytes(b"r")
     c = make_candidate(state=State.APPROVED, ai_score=8.0, ai_json=v.model_dump_json(),
@@ -291,6 +291,7 @@ async def test_series_part_with_podcast_verdict_passes_series_and_layout(db, tmp
                   now_fn=lambda: now, render_fn=render)
     assert await s.tick()
     assert got["series"] == (2, 3) and got["layout"] == "podcast" and got["subject"] == subj
+    assert got["screen_relevant"] is False
 
 
 def _series(db, tmp_path, states):

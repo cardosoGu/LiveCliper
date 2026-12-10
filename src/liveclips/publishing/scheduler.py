@@ -252,7 +252,8 @@ class Scheduler:
                 raw, raw.with_name("final.mp4"), credit_text(c.platform, c.channel),
                 raw.with_name("subs.ass"), verdict.title, verdict.facecam,
                 series=(c.part, c.parts) if c.series_id else None,
-                layout=verdict.layout, subject=verdict.subject))
+                layout=verdict.layout, subject=verdict.subject,
+                screen_relevant=verdict.screen_relevant))
         except Exception as e:
             log.warning("render final falhou em %s: %s", c.clip_id, e)
             c.state, c.reason = State.FAILED, f"render final: {e}"[:500]

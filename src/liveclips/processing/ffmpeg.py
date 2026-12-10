@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 from ..ai.verdict import FaceCam
+from .faces import face_in_crop
 from .layout import (CAM_H, GAME_H, CamOnly, Layout, cam_only_layout, effective_layout,
                      podcast_layout, split_layout)
 from .subtitles import anchor_ass
@@ -259,6 +260,12 @@ async def render_split(src: Path, dst: Path, credit: str, subs_path: Path | None
            else split_layout(src_w, src_h, facecam))
     caption_y = cam_only.caption_y if cam_only else lay.caption_y
     title_y = cam_only.title_y if cam_only else lay.title_y
+    # onde se espera ver o streamer: a webcam (split/cam_only) ou a coluna do podcast;
+    # jogo em tela cheia não é conferido (personagens do jogo também têm rosto)
+    region = cam_only.cam if cam_only else (lay.cam if lay.cam is not None
+                                            else (lay.game if mode == "podcast" else None))
+    if region is not None and not await face_in_crop(src, region):
+        raise MediaError("rosto do streamer fora do recorte")
     subs = None
     if subs_path and Path(subs_path).exists():
         subs = dst.with_name("subs_final.ass")
