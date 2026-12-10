@@ -70,7 +70,7 @@ class Pipeline:
             first = next((x for x in self.db.series_parts(c.series_id) if x.part == 1), None)
             if first and first.state in (State.DETECTED, State.PROCESSING):
                 continue
-            if first and first.state in (State.REJECTED_AI, State.AWAITING_APPROVAL):
+            if first and first.state in (State.REJECTED_AI, State.AWAITING_APPROVAL, State.RESERVE):
                 c.ai_score = first.ai_score
                 c.ai_json = self._part_json(first.ai_json, c.part)
                 self._set(c, first.state, first.reason)
@@ -133,7 +133,9 @@ class Pipeline:
         elif verdict.score < self.min_score():
             state, reason = State.REJECTED_AI, f"nota {verdict.score:.1f}: {verdict.reason}"
         else:
-            state, reason = State.AWAITING_APPROVAL, verdict.reason
+            # sob demanda: o job manda só os N melhores; o resto fica na reserva
+            state = State.RESERVE if c.job_id is not None else State.AWAITING_APPROVAL
+            reason = verdict.reason
         for x in group:
             fresh = self.db.get(x.id)
             if fresh is not None and fresh.state is State.DISCARDED:
@@ -144,7 +146,7 @@ class Pipeline:
             x.ai_score = verdict.score
             x.ai_json = v.model_dump_json()
             self._set(x, state, reason)
-        if state is State.AWAITING_APPROVAL:
+        if state in (State.AWAITING_APPROVAL, State.RESERVE):
             log.info("aguardando aprovação: %s (%s, nota %.1f)",
                      c.clip_id, c.channel, verdict.score)
 

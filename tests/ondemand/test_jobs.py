@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 
 from liveclips.ai.evaluator import AIUnavailable
+from liveclips.control.runtime import RuntimeSettings
 from liveclips.core.config import load_settings
 from liveclips.core.models import State
 from liveclips.ondemand.ingest import VideoMeta
@@ -503,3 +504,54 @@ def test_default_runner_turns_the_editor_on(db, tmp_path):
     from liveclips.ondemand import edit
     r = OnDemandRunner(db, load_settings({}), None, tmp_path / "j", tmp_path / "m", Notes())
     assert r.ops.edit is edit.refine_cut
+
+
+def _reserve(db, jid, n_clips, series=None):
+    from liveclips.core.models import Candidate
+    from liveclips.core.timeutil import utcnow
+    ids = []
+    for k, score in enumerate(n_clips):
+        c = Candidate(platform="youtube", source="ondemand", clip_id=f"ondemand:{jid}:{k}",
+                      clip_url="u", channel="c", created_at=utcnow(), duration=20, title="t",
+                      rank=1000.0, state=State.RESERVE, job_id=jid, start_s=k * 100.0,
+                      end_s=k * 100.0 + 20, ai_score=score,
+                      series_id=series if k in (0, 1) and series else None)
+        ids.append(db.insert_candidate(c))
+    return ids
+
+
+async def test_check_evaluating_sends_only_the_best_and_keeps_a_reserve(db, tmp_path):
+    r, notes, _ = make(db, tmp_path)
+    jid = r.enqueue("u", "", None, None)
+    db.update_job(jid, state="evaluating")
+    _reserve(db, jid, [7.1, 9.3, 8.0, 7.5, 8.8, 7.3, 8.5])
+    await r.check_evaluating()
+    by_state = {}
+    for c in db.job_candidates(jid):
+        by_state.setdefault(c.state, []).append(c.ai_score)
+    assert sorted(by_state[State.AWAITING_APPROVAL]) == [7.5, 8.0, 8.5, 8.8, 9.3]
+    assert sorted(by_state[State.RESERVE]) == [7.1, 7.3]
+    assert db.get_job(jid)["state"] == "done"
+    text = notes.finished[-1][2]
+    assert "5 corte(s)" in text and "2 na reserva" in text
+
+
+async def test_series_counts_as_one_clip_in_the_ranking(db, tmp_path):
+    r, _, _ = make(db, tmp_path)
+    jid = r.enqueue("u", "", None, None)
+    _reserve(db, jid, [9.0, 9.0, 8.0], series="s1")
+    assert r.promote(jid, 1) == 1
+    states = sorted((c.series_id or "", c.state.value) for c in db.job_candidates(jid))
+    assert states == [("", "reserve"), ("s1", "awaiting_approval"), ("s1", "awaiting_approval")]
+
+
+async def test_release_reserve_sends_the_next_best(db, tmp_path):
+    r, _, _ = make(db, tmp_path)
+    jid = r.enqueue("u", "", None, None)
+    _reserve(db, jid, [7.0, 8.0])
+    RuntimeSettings(db, r.cfg).set_top_n(1)
+    assert "1 corte(s) da reserva" in r.release_reserve(jid)
+    assert [c.ai_score for c in db.job_candidates(jid)
+            if c.state is State.AWAITING_APPROVAL] == [8.0]
+    r.release_reserve(jid)
+    assert "vazia" in r.release_reserve(jid)

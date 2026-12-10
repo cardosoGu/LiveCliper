@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from factories import make_candidate
 from liveclips.core.models import State
+from liveclips.core.timeutil import utcnow
 
 
 def test_insert_and_get_roundtrip(db):
@@ -226,3 +227,13 @@ def test_count_awaiting(db):
     db.insert_candidate(make_candidate(clip_id="a", state=State.AWAITING_APPROVAL))
     db.insert_candidate(make_candidate(clip_id="b", state=State.APPROVED))
     assert db.count_awaiting() == 1
+
+
+def test_reserve_media_is_protected_and_old_reserve_expires(db):
+    c = make_candidate(clip_id="ondemand:1:1", state=State.RESERVE, job_id=1)
+    cid = db.insert_candidate(c)
+    assert cid in db.protected_media_ids()
+    assert db.expire_reserve(utcnow() - timedelta(days=7)) == 0  # ainda recente
+    assert db.expire_reserve(utcnow() + timedelta(seconds=1)) == 1
+    got = db.get(cid)
+    assert got.state is State.DISCARDED and got.reason == "reserva expirada"

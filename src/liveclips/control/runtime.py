@@ -16,6 +16,15 @@ class RuntimeSettings:
         self.db = db
         self.cfg = cfg
 
+    # quantos clipes de cada live vão para a aprovação (o resto fica na reserva)
+    def top_n(self) -> int:
+        return int(float(self.db.kv_get("top_n", str(self.cfg.ai_top_n))))
+
+    def set_top_n(self, value: int) -> None:
+        if not 1 <= int(value) <= 20:
+            raise ValueError("o número de clipes por live precisa estar entre 1 e 20")
+        self.db.kv_set("top_n", str(int(value)))
+
     # nota mínima da IA (mesma chave que o /min_score da V1 usava)
     def min_score(self) -> float:
         return float(self.db.kv_get("min_score", str(self.cfg.ai_min_score)))

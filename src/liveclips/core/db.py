@@ -166,12 +166,21 @@ class DB:
         """Clipes cujo vídeo ainda será usado (aguardando ou aprovados). Os cortes do sob
         demanda também: o trecho baixado não pode ser baixado de novo como um clipe."""
         rows = self.conn.execute(
-            "SELECT id FROM candidates WHERE state IN (?,?) OR (source='ondemand' AND "
+            "SELECT id FROM candidates WHERE state IN (?,?,?) OR (source='ondemand' AND "
             "(state IN (?,?) OR (state=? AND reason=?)))",
-            (State.AWAITING_APPROVAL.value, State.APPROVED.value, State.DETECTED.value,
+            (State.AWAITING_APPROVAL.value, State.APPROVED.value, State.RESERVE.value,
+             State.DETECTED.value,
              State.PROCESSING.value, State.FAILED.value, "recortando (sob demanda)"),
         ).fetchall()
         return {int(r["id"]) for r in rows}
+
+    def expire_reserve(self, before: datetime) -> int:
+        """Reserva parada há muito tempo vira descarte (libera o vídeo para a limpeza)."""
+        cur = self.conn.execute(
+            "UPDATE candidates SET state=?, reason=? WHERE state=? AND updated_at<?",
+            (State.DISCARDED.value, "reserva expirada", State.RESERVE.value, before.isoformat()))
+        self.conn.commit()
+        return cur.rowcount
 
     def reset_processing(self) -> int:
         cur = self.conn.execute(

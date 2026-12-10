@@ -232,3 +232,20 @@ def test_part_two_keeps_a_hook_instead_of_parte_n():
     v2 = v.model_copy(update={"series_recap": "A HISTÓRIA CONTINUA"})
     assert Verdict.model_validate_json(Pipeline._part_json(v2.model_dump_json(), 2)).title \
         == "A HISTÓRIA CONTINUA"
+
+
+async def test_ondemand_clip_that_passes_goes_to_the_reserve(db, tmp_path):
+    p, c = make_pipeline(db, tmp_path, verdict(8.0))
+    c.job_id = 7
+    db.update(c)
+    assert await p.tick() == 1
+    got = db.get(c.id)
+    assert got.state is State.RESERVE and got.ai_score == 8.0  # o job escolhe os N melhores
+
+
+async def test_ondemand_clip_below_the_minimum_is_still_rejected(db, tmp_path):
+    p, c = make_pipeline(db, tmp_path, verdict(5.0))
+    c.job_id = 7
+    db.update(c)
+    await p.tick()
+    assert db.get(c.id).state is State.REJECTED_AI

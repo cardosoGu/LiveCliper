@@ -22,6 +22,7 @@ class State(StrEnum):
     AWAITING_APPROVAL = "awaiting_approval"  # IA aprovou; card no #aprovação
     APPROVED = "approved"  # admin aprovou; fila de publicação
     DISCARDED = "discarded"  # admin descartou
+    RESERVE = "reserve"  # IA aprovou, mas ficou fora dos N melhores do job (reserva)
 
 
 @dataclass

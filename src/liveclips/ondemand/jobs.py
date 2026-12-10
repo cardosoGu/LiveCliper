@@ -14,6 +14,7 @@ import numpy as np
 
 from ..ai.evaluator import AIUnavailable
 from ..ai.streamers import streamer_block
+from ..control.runtime import RuntimeSettings
 from ..core.models import Candidate, State
 from ..core.timeutil import parse_iso, utcnow
 from ..processing.ffmpeg import probe_dimensions
@@ -28,6 +29,7 @@ from .topics import Topic, choose_topics
 log = logging.getLogger(__name__)
 
 CUTTING_REASON = "recortando (sob demanda)"
+RESERVE_DAYS = 7
 FINAL_JOB_STATES = {"done", "failed", "cancelled", "cancelling"}
 DONE_STATES = {State.AWAITING_APPROVAL, State.APPROVED, State.PUBLISHED, State.DISCARDED}
 
@@ -435,11 +437,40 @@ class OnDemandRunner:
             c.state, c.reason = State.DETECTED, None
         self.db.update(c)
 
+    def promote(self, job_id: int, n: int) -> int:
+        """Manda para a aprovação os n melhores da reserva do job (série = um clipe)."""
+        units: dict = {}
+        for c in self.db.job_candidates(job_id):
+            if c.state is State.RESERVE:
+                units.setdefault(c.series_id or c.id, []).append(c)
+        best = sorted(units.values(), key=lambda g: max(x.ai_score or 0 for x in g),
+                      reverse=True)[:max(0, n)]
+        for group in best:
+            for c in group:
+                c.state = State.AWAITING_APPROVAL
+                self.db.update(c)
+        return len(best)
+
+    def _reserve_units(self, job_id: int) -> int:
+        return len({c.series_id or c.id for c in self.db.job_candidates(job_id)
+                    if c.state is State.RESERVE})
+
+    def release_reserve(self, job_id: int) -> str:
+        n = self.promote(job_id, RuntimeSettings(self.db, self.cfg).top_n())
+        if n == 0:
+            return "📦 A reserva deste job está vazia."
+        left = self._reserve_units(job_id)
+        return (f"📦 {n} corte(s) da reserva enviados para o #aprovação"
+                + (f" ({left} ainda na reserva)." if left else "."))
+
     async def check_evaluating(self) -> None:
         for job in self.db.jobs_in(["evaluating"]):
             cands = self.db.job_candidates(job["id"])
             if any(c.state in (State.DETECTED, State.PROCESSING) for c in cands):
                 continue
+            self.promote(job["id"], RuntimeSettings(self.db, self.cfg).top_n())
+            cands = self.db.job_candidates(job["id"])
+            reserve = self._reserve_units(job["id"])
             sent = [c for c in cands if c.state in DONE_STATES]
             failed = [c for c in cands if c.state is State.FAILED]
             rejected = sorted((c for c in cands if c.state is State.REJECTED_AI),
@@ -447,8 +478,10 @@ class OnDemandRunner:
             n_sent = len({c.series_id or c.id for c in sent})  # série conta como um corte
             em_serie = sum(1 for c in sent if c.series_id)
             detail = f" ({em_serie} em série)" if em_serie else ""
-            text = (f"{n_sent} corte(s){detail} enviado(s) para o #aprovação, "
-                    f"{len(rejected)} descartado(s) pela IA")
+            text = f"{n_sent} corte(s){detail} enviado(s) para o #aprovação"
+            if reserve:
+                text += f", {reserve} na reserva (botão 📦 Ver reserva)"
+            text += f", {len(rejected)} descartado(s) pela IA"
             if failed:
                 text += f", {len(failed)} falharam"
             if not sent and not rejected:
@@ -467,6 +500,7 @@ class OnDemandRunner:
         while True:
             try:
                 self.requeue_waiting()
+                self.db.expire_reserve(self.now_fn() - timedelta(days=RESERVE_DAYS))
                 await self.check_evaluating()
                 await self.sweep_cancelled()
                 job = self.db.next_job()

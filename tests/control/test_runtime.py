@@ -34,3 +34,15 @@ def test_invalid_values_are_refused(db):
         rt.set_min_score(11)
     with pytest.raises(ValueError):
         rt.set_platform("orkut", True)
+
+
+def test_top_n_defaults_to_five_and_is_bounded(db):
+    import pytest
+    from liveclips.control.runtime import RuntimeSettings
+    from liveclips.core.config import load_settings
+    rt = RuntimeSettings(db, load_settings({}))
+    assert rt.top_n() == 5
+    rt.set_top_n(8)
+    assert rt.top_n() == 8
+    with pytest.raises(ValueError):
+        rt.set_top_n(0)
