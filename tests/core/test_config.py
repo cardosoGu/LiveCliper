@@ -56,3 +56,8 @@ def test_discord_channel_ids_only_lists_the_ones_set():
 def test_ondemand_max_hours():
     assert load_settings({}).ondemand_max_hours == 4.0
     assert load_settings({"ONDEMAND_MAX_HOURS": "2.5"}).ondemand_max_hours == 2.5
+
+
+def test_discord_streamers_channel_id_is_optional_and_listed_when_set():
+    assert "streamers" not in load_settings({}).discord_channel_ids
+    assert load_settings({"DISCORD_STREAMERS_CHANNEL_ID": "9"}).discord_channel_ids == {"streamers": 9}

@@ -32,6 +32,7 @@ class Settings:
     discord_approval_channel_id: int
     discord_panel_channel_id: int
     discord_links_channel_id: int
+    discord_streamers_channel_id: int
     # plataformas
     ig_user_id: str
     ig_access_token: str
@@ -55,7 +56,8 @@ class Settings:
         ids = {"logs": self.discord_channel_id,
                "aprovação": self.discord_approval_channel_id,
                "painel": self.discord_panel_channel_id,
-               "gerar-clipes": self.discord_links_channel_id}
+               "gerar-clipes": self.discord_links_channel_id,
+               "streamers": self.discord_streamers_channel_id}
         return {name: cid for name, cid in ids.items() if cid}
 
 
@@ -107,6 +109,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         discord_approval_channel_id=i("DISCORD_APPROVAL_CHANNEL_ID", 0),
         discord_panel_channel_id=i("DISCORD_PANEL_CHANNEL_ID", 0),
         discord_links_channel_id=i("DISCORD_LINKS_CHANNEL_ID", 0),
+        discord_streamers_channel_id=i("DISCORD_STREAMERS_CHANNEL_ID", 0),
         ig_user_id=s("IG_USER_ID"),
         ig_access_token=s("IG_ACCESS_TOKEN"),
         ig_graph_version=s("IG_GRAPH_VERSION", "v23.0"),

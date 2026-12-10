@@ -3,7 +3,11 @@
 Os IDs ficam lembrados na tabela kv."""
 from __future__ import annotations
 
+import logging
+
 from ..core.db import DB
+
+log = logging.getLogger(__name__)
 
 CATEGORY = "Live Clips"
 CHANNELS = ("painel", "gerar-clipes", "aprovação", "streamers", "logs")
@@ -22,10 +26,15 @@ async def ensure_channels(guild, db: DB, preset: dict[str, int] | None = None) -
         saved = db.kv_get(key)
         channel = guild.get_channel(int(saved)) if saved else None
         if channel is None:
-            if category is None:
-                category = next((c for c in guild.categories if c.name == CATEGORY), None) \
-                    or await guild.create_category(CATEGORY)
-            channel = await guild.create_text_channel(name, category=category)
+            try:
+                if category is None:
+                    category = next((c for c in guild.categories if c.name == CATEGORY), None) \
+                        or await guild.create_category(CATEGORY)
+                channel = await guild.create_text_channel(name, category=category)
+            except Exception as e:  # sem "Gerenciar canais": os que já existem não podem se perder
+                log.warning("não consegui criar o canal #%s (%s); informe o ID no .env ou dê a "
+                            "permissão 'Gerenciar canais' ao bot", name, e)
+                continue
             db.kv_set(key, str(channel.id))
         found[name] = channel
     return found
