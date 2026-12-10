@@ -25,7 +25,7 @@ def test_new_safety_rules():
 def test_title_and_caption_ask_for_gen_z_voice_with_good_and_bad_examples():
     assert "Gen Z" in SYSTEM_PROMPT
     assert "O CHAT NÃO PERDOOU" in SYSTEM_PROMPT       # exemplo bom
-    assert "A REAÇÃO DO" in SYSTEM_PROMPT              # exemplo ruim, proibido
+    assert "A REAÇÃO DELE" in SYSTEM_PROMPT             # exemplo ruim, proibido
     assert "~35 caracteres" not in SYSTEM_PROMPT       # limite antigo
 
 
@@ -57,8 +57,8 @@ def test_build_prompt_puts_channel_context_before_taste():
 
 
 def test_general_prompt_never_names_a_streamer():
-    for name in ("El Gato", "Grok", "Claude", "craude", "rato", "Xerex", "Sherex", "8 mil prints"):
-        assert name not in SYSTEM_PROMPT
+    for name in ("El Gato", "Grok", "Claude", "craude", "rato", "Xerex", "Sherex", "8 mil prints", "yuri"):
+        assert name.lower() not in SYSTEM_PROMPT.lower()
 
 
 def test_score_criteria_and_ruler_are_explicit():

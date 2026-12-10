@@ -485,6 +485,79 @@ async def test_editor_failure_keeps_the_text_cut(db, tmp_path):
     assert c.start_s <= 34.0 and c.end_s >= 43.0  # o mesmo corte de sempre
 
 
+async def test_editor_failure_is_cached_so_restart_is_deterministic(db, tmp_path):
+    r, _, _ = make(db, tmp_path)
+    calls = []
+
+    async def fails(*a, **k):
+        calls.append(1)
+        return None
+
+    r.ops.edit = fails
+    jid = r.enqueue("u", "", None, None)
+    await r.process(db.get_job(jid))
+    [c1] = db.job_candidates(jid)
+
+    async def other(*a, **k):
+        calls.append(2)
+        return 10.0, 20.0
+
+    r.ops.edit = other
+    db.update_job(jid, state="queued")
+    await r.process(db.get_job(jid))
+    assert calls == [1]  # o editor não é chamado de novo
+    [c2] = db.job_candidates(jid)
+    assert (c2.clip_id, c2.start_s, c2.end_s) == (c1.clip_id, c1.start_s, c1.end_s)
+
+
+async def test_corrupt_edits_json_is_treated_as_empty(db, tmp_path):
+    r, _, _ = make(db, tmp_path)
+
+    async def fake_edit(*a, **k):
+        return 31.2, 50.3
+
+    r.ops.edit = fake_edit
+    jid = r.enqueue("u", "", None, None)
+    work = tmp_path / "jobs" / str(jid)
+    work.mkdir(parents=True)
+    (work / "edits.json").write_text("{nao eh json", encoding="utf-8")
+    await r.process(db.get_job(jid))
+    [c] = db.job_candidates(jid)
+    assert (c.start_s, c.end_s) == (31.2, 50.3)
+
+
+async def test_editor_progress_message_is_sent_once_per_job(db, tmp_path):
+    r, notes, _ = make(db, tmp_path)
+    inner = r.ops.topics
+
+    async def two(cfg, title, ws, peaks, instr, db=None, context=""):
+        return [Topic(peak=40.0, start=30.0, end=60.0, why="a"),
+                Topic(peak=90.0, start=80.0, end=110.0, why="b")]
+
+    r.ops.topics = two
+
+    async def fake_edit(*a, **k):
+        return None
+
+    r.ops.edit = fake_edit
+    jid = r.enqueue("u", "", None, None)
+    await r.process(db.get_job(jid))
+    assert sum("ouvindo" in t for _, t in notes.progress) == 1
+
+
+async def test_cancel_discards_reserve_cuts_too(db, tmp_path):
+    r, notes, calls = make(db, tmp_path)
+    jid = r.enqueue("u", "", None, None)
+    await r.process(db.get_job(jid))
+    [c] = db.job_candidates(jid)
+    c.state = State.RESERVE
+    db.update(c)
+    db.update_job(jid, state="cancelling")
+    await r.sweep_cancelled()
+    [c] = db.job_candidates(jid)
+    assert c.state is State.DISCARDED
+
+
 async def test_story_topics_skip_the_editor(db, tmp_path):
     r, _, _ = make(db, tmp_path,
                    topic=Topic(peak=60.0, start=10.0, end=115.0, why="longo", story=True))

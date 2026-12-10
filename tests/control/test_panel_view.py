@@ -37,3 +37,22 @@ def test_finished_view_offers_the_reserve_only_when_there_is_one():
     ids = [c.custom_id for c in finished_view(12, reserve=3).children]
     assert f"{RESERVE_JOB_PREFIX}12" in ids and "job:dismiss" in ids
     assert [c.custom_id for c in finished_view(12, reserve=0).children] == ["job:dismiss"]
+
+
+async def test_finished_survives_a_reserve_count_failure():
+    from types import SimpleNamespace
+    from liveclips.control.discord_bot import DiscordJobNotifier
+
+    class BadDB:
+        def job_candidates(self, jid):
+            raise RuntimeError("banco fora")
+
+    n = DiscordJobNotifier(SimpleNamespace(db=BadDB()))
+    sent = []
+
+    async def progress(job, text, view=None):
+        sent.append((text, [c.custom_id for c in view.children]))
+
+    n.progress = progress
+    await n.finished({"id": 3}, True, "pronto")
+    assert sent and sent[0][0].endswith("pronto") and sent[0][1] == ["job:dismiss"]

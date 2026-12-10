@@ -52,11 +52,11 @@ Zoação do chat, de doação/live pix, da IA ou de outro streamer, e a reação
 Violência e crimes DENTRO de jogos (GTA, FPS etc.) são normais e não tornam o clipe inseguro.
 
 title: gancho curto que aparece grande sobre a imagem nos primeiros 5 segundos. Escreva como um amigo mandando o clipe no grupo, em português informal de internet (gíria leve, tom Gen Z): a emoção do protagonista ou a pergunta que dá vontade de ver o resto.
-- Use o nome do streamer quando ele é o centro (ex.: "YURI22 NÃO AGUENTOU").
+- Use o nome do streamer quando ele é o centro (ex.: "ELE NÃO AGUENTOU").
 - Bons: "O CHAT NÃO PERDOOU", "ELE SE DEU MAL KKK", "CABOU A PACIÊNCIA DELE", "A IA TOCOU O TERROR", "ESPERA O FINAL...".
-- Ruins, NÃO use: "A REAÇÃO DO YURI AO VÍDEO", "O MOMENTO EM QUE...", "O STREAMER FAZ...": nada que narre a cena como um documentário.
+- Ruins, NÃO use: "A REAÇÃO DELE AO VÍDEO", "O MOMENTO EM QUE...", "O STREAMER FAZ...": nada que narre a cena como um documentário.
 - No máximo ~30 caracteres (cabe em 2 linhas curtas), sem emoji, sem mentir sobre o conteúdo e sem entregar o desfecho.
-caption: 1 a 2 frases curtas em PT-BR na voz de quem viu o clipe e riu (não descreva o vídeo como notícia), no máximo 2 emojis. Ex.: "o yuri não tava preparado pra isso 😭".
+caption: 1 a 2 frases curtas em PT-BR na voz de quem viu o clipe e riu (não descreva o vídeo como notícia), no máximo 2 emojis. Ex.: "ele não tava preparado pra isso 😭".
 hashtags: 3 a 6 sobre o ASSUNTO do clipe (jogo, categoria, tema). NÃO use hashtag de plataforma (#twitch, #youtube, #kick, #tiktok), nem o nome ou @ do canal, nem uma categoria que não é a do clipe (#JustChatting só se for Just Chatting), nem marca ou produto que não aparece no clipe.
 Quem fala: não invente quem disse o quê no título e na legenda. Use um nome só se ele aparece no vídeo, na fala ou no contexto do canal; na dúvida escreva "a IA", "o chat", "o convidado" ou "um doador".
 reason: 1 frase explicando a nota.

@@ -80,6 +80,7 @@ class OnDemandRunner:
         self.jobs_dir = jobs_dir
         self.media_dir = media_dir
         self.notifier = notifier
+        self._edit_announced: set[int] = set()
         self.ops = ops or OnDemandOps(edit=edit_mod.refine_cut)
         if self.ops.transcribe is None:
             async def _transcribe(audio, key, http, work):
@@ -124,7 +125,7 @@ class OnDemandRunner:
     async def sweep_cancelled(self) -> None:
         for job in self.db.jobs_in(["cancelling"]):
             for c in self.db.job_candidates(job["id"]):
-                if c.state in (State.DETECTED, State.PROCESSING, State.FAILED):
+                if c.state in (State.DETECTED, State.PROCESSING, State.FAILED, State.RESERVE):
                     c.state, c.reason = State.DISCARDED, "job cancelado"
                     shutil.rmtree(self.media_dir / str(c.id), ignore_errors=True)
                     c.raw_path = c.vertical_path = None
@@ -320,17 +321,25 @@ class OnDemandRunner:
         if self.ops.edit is None:
             return whole
         path = work / "edits.json"
-        cache = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        try:
+            cache = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+            if not isinstance(cache, dict):
+                cache = {}
+        except (ValueError, OSError):
+            cache = {}
         key = f"{t.start:.1f}-{t.end:.1f}"
         if key in cache:
             return tuple(cache[key])
-        await self._progress(job, "edit", "🎧 a IA está ouvindo os momentos para acertar o corte…")
+        if job["id"] not in self._edit_announced:
+            self._edit_announced.add(job["id"])
+            await self._progress(job, "edit",
+                                 "🎧 a IA está ouvindo os momentos para acertar o corte…")
         context = streamer_block(self.db, meta.credit_hint, meta.channel)
         got = await self.ops.edit(self.cfg, audio, transcript.words, min(whole[0], t.start),
                                   max(whole[1], t.end), t.why, rms, work, db=self.db,
                                   context=context)
-        if got is None:
-            return whole
+        if got is None:  # plano B: grava o corte de texto para o reinício dar o mesmo corte
+            got = whole
         cache[key] = list(got)
         path.write_text(json.dumps(cache), encoding="utf-8")
         return tuple(got)

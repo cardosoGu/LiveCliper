@@ -33,3 +33,8 @@ Ideias que ficaram de fora da rodada de [cortes virais](2026-12-10-cortes-virais
 ## Montagem dentro do clipe
 
 - **Ideia:** cortes internos e zoom dentro de um clipe, como em algumas edições virais.
+
+## Checagem de rosto sem validação em quadros reais
+
+- **Problema:** o YuNet (D6) entrou sem validação em quadros reais; com MIN_SHARE 0.01 um recorte errado ainda passa quando aparece rosto de personagem do jogo.
+- **Próximo passo:** validar nos quadros reais e filtrar por tamanho/posição do rosto ou subir o limiar.

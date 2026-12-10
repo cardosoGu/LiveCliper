@@ -623,6 +623,12 @@ class DiscordJobNotifier:
         self._last.pop(job["id"], None)
 
     async def finished(self, job, ok, text):
+        reserve = 0
+        try:
+            reserve = len({c.series_id or c.id for c in self.bot.db.job_candidates(job["id"])
+                           if c.state is State.RESERVE})
+        except Exception as e:  # falha de banco não pode sumir com a mensagem final
+            log.warning("reserva do job %s não contada: %s", job.get("id"), e)
         try:
             if job.get("thread_id"):
                 thread = await self._channel(job["thread_id"])
@@ -631,8 +637,6 @@ class DiscordJobNotifier:
                         await thread.edit(archived=False)
                     except Exception:
                         pass
-            reserve = len({c.series_id or c.id for c in self.bot.db.job_candidates(job["id"])
-                           if c.state is State.RESERVE})
             view = finished_view(job["id"], reserve)
             await self.progress(job, ("✅ " if ok else "❌ ") + text, view=view)
         except Exception as e:  # o aviso na thread não pode impedir a troca da reação
