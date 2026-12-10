@@ -119,6 +119,6 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         yt_client_secret=s("YT_CLIENT_SECRET"),
         yt_refresh_token=s("YT_REFRESH_TOKEN"),
         ai_daily_budget=i("AI_DAILY_BUDGET", 300),
-        ai_min_score=f("AI_MIN_SCORE", 6.0),
+        ai_min_score=f("AI_MIN_SCORE", 7.0),
         ondemand_max_hours=f("ONDEMAND_MAX_HOURS", 4.0),
     )

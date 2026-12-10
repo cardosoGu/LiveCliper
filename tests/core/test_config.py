@@ -7,7 +7,7 @@ def test_defaults_when_env_empty():
     s = load_settings({})
     assert s.port == 8080
     assert s.data_dir == "/data"
-    assert s.ai_min_score == 6.0
+    assert s.ai_min_score == 7.0
     assert s.discord_upload_limit_mb == 10.0
     assert s.gemini_model == "gemini-3.5-flash,gemini-3.8-flash"
     assert s.tiktok_mode == "off" and s.yt_mode == "off"
