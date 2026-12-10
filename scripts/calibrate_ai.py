@@ -1,61 +1,68 @@
-"""Calibra a IA antes de publicar sem humano no meio.
+"""Calibra a IA com clipes rotulados (critério de aceite dos prompts).
 
-Uso:
-    uv run python scripts/calibrate_ai.py <pasta_com_mp4> <labels.csv>
+Uso (a partir da raiz do projeto, com as chaves do Gemini no .env):
+    .venv/Scripts/python.exe scripts/calibrate_ai.py data/calibration docs/calibration/labels.csv [min]
 
-labels.csv (cabeçalho obrigatório):
-    arquivo,esperado
-    explosao.mp4,publicar
-    cutscene_final.mp4,rejeitar
-
-Lê as chaves do ambiente (.env carregado pelo seu shell) e mostra:
-- a decisão da IA para cada clipe, com nota e motivo;
-- a matriz de confusão;
-- os FALSOS "publicar" (o que nunca pode acontecer em produção).
+labels.csv: cabeçalho `arquivo,esperado`; esperado = bom | ruim.
+Sai com código 1 se algum "bom" ficar abaixo do mínimo ou algum "ruim" passar.
 """
 from __future__ import annotations
 
 import asyncio
 import csv
+import os
 import sys
 from pathlib import Path
 
+from liveclips.ai.calibration import Result, failures
+from liveclips.ai.evaluator import AIUnavailable, Evaluator
 from liveclips.core.config import load_settings
 from liveclips.core.db import DB
-from liveclips.ai.evaluator import Evaluator
 
 
-async def main(folder: Path, labels: Path) -> None:
+def _load_env(path: Path = Path(".env")) -> None:
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if "=" in line and not line.lstrip().startswith("#"):
+            k, v = line.split("=", 1)
+            os.environ.setdefault(k.strip(), v.strip().strip('"'))
+
+
+async def _evaluate(ev: Evaluator, path: Path, tries: int = 6):
+    meta = {"platform": "twitch", "channel": "calibracao", "viewers": 0,
+            "source": "calibration", "transcript": ""}
+    for _ in range(tries):
+        try:
+            return await ev.evaluate(path, meta)
+        except AIUnavailable:
+            print("  Gemini indisponível (503/cota); nova tentativa em 60 s…", flush=True)
+            await asyncio.sleep(60)
+    raise SystemExit("Gemini indisponível depois de várias tentativas")
+
+
+async def main(folder: Path, labels: Path, min_score: float | None) -> int:
+    _load_env()
     cfg = load_settings()
+    min_score = cfg.ai_min_score if min_score is None else min_score
     ev = Evaluator(cfg, DB(":memory:"))
-    rows = list(csv.DictReader(labels.open(encoding="utf-8")))
-    matrix = {("publicar", "publicar"): 0, ("publicar", "rejeitar"): 0,
-              ("rejeitar", "publicar"): 0, ("rejeitar", "rejeitar"): 0}
-    false_publish = []
-    for row in rows:
-        path = folder / row["arquivo"]
-        expected = row["esperado"].strip().lower()
-        v = await ev.evaluate(path, path, {"platform": "twitch", "channel": "calibracao",
-                                           "viewers": 1000, "source": "calibration",
-                                           "transcript": ""})
-        decided = "publicar" if v.safe and v.score >= cfg.ai_min_score else "rejeitar"
-        matrix[(expected, decided)] += 1
-        flag = "  <-- FALSO PUBLICAR" if expected == "rejeitar" and decided == "publicar" else ""
-        print(f"{row['arquivo']:<40} esperado={expected:<9} ia={decided:<9} "
-              f"nota={v.score:>4.1f} safe={v.safe!s:<5} {v.reason}{flag}")
-        if flag:
-            false_publish.append(row["arquivo"])
-    print("\nMatriz (esperado → IA):")
-    for (exp, got), n in matrix.items():
-        print(f"  {exp:>9} → {got:<9} {n}")
-    print(f"\nNota mínima usada: {cfg.ai_min_score}")
-    if false_publish:
-        print("❌ Falsos publicar (ajuste o prompt ou suba AI_MIN_SCORE):", ", ".join(false_publish))
-    else:
-        print("✅ Nenhum falso publicar.")
+    results: list[Result] = []
+    for row in csv.DictReader(labels.open(encoding="utf-8")):
+        name, expected = row["arquivo"], row["esperado"].strip().lower()
+        v = await _evaluate(ev, folder / name)
+        results.append(Result(name, expected, v.score, v.safe))
+        print(f"{name:<30} esperado={expected:<5} nota={v.score:>4.1f} safe={v.safe!s:<5} "
+              f"{v.title!r} | {v.reason}", flush=True)
+    bad = failures(results, min_score)
+    print(f"\nNota mínima usada: {min_score}")
+    for r in bad:
+        print(f"❌ {r.arquivo}: esperado {r.esperado}, IA deu {r.score:.1f} (safe={r.safe})")
+    print("✅ Tudo como esperado." if not bad else f"{len(bad)} divergência(s).")
+    return 1 if bad else 0
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
+    if len(sys.argv) not in (3, 4):
         sys.exit(__doc__)
-    asyncio.run(main(Path(sys.argv[1]), Path(sys.argv[2])))
+    sys.exit(asyncio.run(main(Path(sys.argv[1]), Path(sys.argv[2]),
+                              float(sys.argv[3]) if len(sys.argv) == 4 else None)))
