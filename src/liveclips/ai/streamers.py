@@ -25,3 +25,34 @@ def channel_key(text: str) -> str:
             return ""
         return segs[0].removeprefix("@").lower()
     return " ".join(t.removeprefix("@").lower().split())
+
+
+FIELD_CAP = 300
+BLOCK_CAP = 1000
+
+_LABELS = (("Humor e comunidade", "humor"),
+           ("Amigos e rivais", "rivals"),
+           ("O que NÃO funciona nesse canal", "avoid"))
+
+
+def _cut(text: str, n: int) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= n else text[:n].rstrip() + "…"
+
+
+def streamer_block(db, *channel_hints: str | None) -> str:
+    """Contexto curto do canal para os prompts; vazio se o streamer não estiver cadastrado."""
+    if db is None:
+        return ""
+    streamer = db.find_streamer([channel_key(h or "") for h in channel_hints])
+    if streamer is None:
+        return ""
+    lines = [f"CONTEXTO DO CANAL — {streamer['name']}. Serve só para entender referências e "
+             "piadas internas: não invente nada além disto, e as regras de segurança continuam "
+             "valendo."]
+    for label, key in _LABELS:
+        if (streamer[key] or "").strip():
+            lines.append(f"{label}: {_cut(streamer[key], FIELD_CAP)}")
+    if len(lines) == 1:
+        return ""
+    return "\n".join(lines)[:BLOCK_CAP]

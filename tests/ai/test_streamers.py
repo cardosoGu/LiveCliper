@@ -1,6 +1,6 @@
 import pytest
 
-from liveclips.ai.streamers import channel_key
+from liveclips.ai.streamers import BLOCK_CAP, channel_key, streamer_block
 
 
 @pytest.mark.parametrize("text,key", [
@@ -34,3 +34,30 @@ def test_list_streamers_is_sorted_by_name_ignoring_case(db):
     db.add_streamer(name="yuri22", handles="yuri22")
     db.add_streamer(name="Bistecone", handles="bistecone")
     assert [s["name"] for s in db.list_streamers()] == ["Bistecone", "yuri22"]
+
+
+def test_block_for_registered_channel(db):
+    db.add_streamer(name="El Gato", handles="elgato", humor="o chat vive zoando ele",
+                    rivals="Xerex é o amigo de treta", avoid="papo de bastidor")
+    block = streamer_block(db, "elgato")
+    assert "CONTEXTO DO CANAL — El Gato" in block
+    assert "o chat vive zoando ele" in block and "Xerex" in block and "bastidor" in block
+    assert "regras de segurança" in block  # o cadastro nunca afrouxa a segurança
+
+
+def test_block_matches_any_hint_and_ignores_none(db):
+    db.add_streamer(name="El Gato", handles="el gato", humor="x")
+    assert "El Gato" in streamer_block(db, None, "El Gato")
+
+
+def test_block_is_empty_without_registration_or_without_fields(db):
+    assert streamer_block(db, "ninguem") == ""
+    assert streamer_block(None, "elgato") == ""
+    db.add_streamer(name="Vazio", handles="vazio")
+    assert streamer_block(db, "vazio") == ""
+
+
+def test_block_is_capped(db):
+    db.add_streamer(name="Longo", handles="longo", humor="a" * 5000, rivals="b" * 5000,
+                    avoid="c" * 5000)
+    assert len(streamer_block(db, "longo")) <= BLOCK_CAP
