@@ -20,11 +20,15 @@ Para CADA pico, decida se ali tem um corte que prende quem rola o feed:
 - manter=true só se houver um momento claro: o streamer se dando mal (é alvo do chat, de uma
   doação, da IA ou de outro streamer e reage), treta, reação forte a algo inesperado, frase
   marcante ou uma história engraçada. Piada interna da comunidade vale se o setup aparece no trecho;
-- inicio e fim em SEGUNDOS desde o começo do vídeo: a janela do ACONTECIMENTO, não do assunto.
-  Comece uns 3 a 5 s antes do gatilho (só o que é preciso para entender) e termine logo depois
-  da reação. Alvo: 15 a 35 s. NUNCA inclua minutos de espera antes do momento;
-- historia=true apenas quando o momento é uma narrativa que não cabe em 35 s (uma história
-  contada em etapas, com virada no fim); aí a janela pode chegar a ~2 min. Na dúvida, historia=false;
+- inicio e fim em SEGUNDOS desde o começo do vídeo: a janela da HISTÓRIA COMPLETA do momento.
+  O pico (chat/risada) quase sempre vem DEPOIS do gatilho: volte no texto até achar o que
+  provocou a reação (a fala da IA, do chat ou da doação, a pergunta, o erro) e COMECE nela, para
+  quem assiste entender sem contexto. Termine só depois da resposta/explosão/reação final e do
+  último comentário que fecha a piada. Não existe duração fixa: é a que a história pedir (de
+  uns 15 s a mais de 1 minuto), sem enrolação, sem tempo morto e sem trecho que não faça falta.
+  NUNCA inclua minutos de espera antes do momento;
+- historia=true apenas quando o momento é uma narrativa longa (bem mais de 1 minuto), contada em
+  etapas, com virada no fim; aí a janela pode chegar a ~2 min. Na dúvida, historia=false;
 - motivo: 1 frase.
 Responda só o JSON pedido, com um item por pico (campo "pico" = número do pico).
 

@@ -71,9 +71,12 @@ def test_story_flag_is_kept_and_merged():
     assert t.story is True
 
 
-def test_prompt_asks_for_the_event_window_not_the_whole_subject():
+def test_prompt_asks_for_the_whole_story_without_a_fixed_duration():
     p = build_topics_prompt("x", WORDS, [110], "")
-    assert "ASSUNTO COMPLETO" not in p and "15 a 35 s" in p and "historia" in p
+    assert "ASSUNTO COMPLETO" not in p and "historia" in p
+    assert "15 a 35 s" not in p and "Alvo:" not in p        # sem duração-alvo
+    assert "DEPOIS do gatilho" in p                          # o pico vem depois do que causou a reação
+    assert "não existe duração fixa" in p.lower()
 
 
 def test_prompt_without_context_is_identical_to_the_default():

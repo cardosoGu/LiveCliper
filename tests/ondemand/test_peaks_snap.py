@@ -1,8 +1,8 @@
 import numpy as np
 
 from liveclips.ondemand.peaks import pick_peaks
-from liveclips.ondemand.snap import (MAX_LEN, MAX_PRE_ROLL, TIGHT_MAX, TOPIC_TAIL, ends_sentence,
-                                     extend_past_reaction, sentences, snap_clip)
+from liveclips.ondemand.snap import (MAX_LEN, TOPIC_TAIL, ends_sentence, extend_past_reaction,
+                                     sentences, snap_clip)
 
 
 def make_words(n_sentences=40, words_per=5, gap=0.1, word_len=0.5):
@@ -84,11 +84,20 @@ def test_reaction_does_not_stretch_end_without_laughter():
     assert extend_past_reaction(10.4, words, rms) == 10.4
 
 
-def test_tight_snap_keeps_the_trigger_and_trims_to_the_cap():
+def test_tight_snap_keeps_the_whole_topic_window_up_to_the_platform_limit():
+    """Sem teto de duração: quem decide início e fim é a história escolhida pela IA."""
     words = make_words(n_sentences=60)  # frases de ~3 s
-    s, e = snap_clip(words, peak=90.0, start=40.0, end=170.0)  # a IA abriu 130 s
-    assert 90.0 - s <= MAX_PRE_ROLL + 3.0 and s <= 90.0 - 6.0
-    assert e >= 93.0 and e - s <= TIGHT_MAX
+    s, e = snap_clip(words, peak=90.0, start=60.0, end=120.0)
+    assert s <= 60.0 + 3.0 and e >= 120.0 and e - s <= MAX_LEN  # ~1 minuto inteiro
+    s, e = snap_clip(words, peak=90.0, start=40.0, end=170.0)  # janela absurda: só o limite
+    assert e - s <= MAX_LEN and s <= 90.0 - 6.0 and e >= 93.0
+
+
+def test_tight_snap_keeps_the_trigger_that_comes_long_before_the_peak():
+    """O gatilho (a fala que causou a reação) vem antes do pico do chat: não pode ser cortado."""
+    words = make_words(n_sentences=60)
+    s, e = snap_clip(words, peak=90.0, start=60.0, end=100.0)  # gatilho 30 s antes do pico
+    assert s <= 63.0, (s, e)
 
 
 def test_tight_snap_does_not_end_before_the_topic_end_so_the_payoff_survives():
@@ -96,7 +105,7 @@ def test_tight_snap_does_not_end_before_the_topic_end_so_the_payoff_survives():
     words = make_words(n_sentences=60)
     s, e = snap_clip(words, peak=90.0, start=80.0, end=100.0)
     assert e >= 100.0, (s, e)  # antes o fim era cortado em pico + 6 s
-    assert e <= 100.0 + TOPIC_TAIL + 3.0 and e - s <= TIGHT_MAX
+    assert e <= 100.0 + TOPIC_TAIL + 3.0
     _assert_sentence_aligned(words, s, e)
 
 
@@ -117,7 +126,7 @@ def test_tight_never_drops_short_windows_below_the_floor():
         clip = snap_clip(words, peak=peak, start=start, end=end)
         assert clip is not None, (peak, start, end)
         s, e = clip
-        assert 15.0 <= e - s <= 35.0 and s <= peak - 6.0 and e >= peak + 3.0
+        assert e - s >= 15.0 and s <= peak - 6.0 and e >= peak + 3.0
         _assert_sentence_aligned(words, s, e)
 
 
