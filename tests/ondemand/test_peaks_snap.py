@@ -1,7 +1,7 @@
 import numpy as np
 
 from liveclips.ondemand.peaks import pick_peaks
-from liveclips.ondemand.snap import (MAX_LEN, TOPIC_TAIL, ends_sentence, extend_past_reaction,
+from liveclips.ondemand.snap import (MAX_LEN, ends_sentence, extend_past_reaction,
                                      sentences, snap_clip)
 
 
@@ -88,7 +88,7 @@ def test_tight_snap_keeps_the_whole_topic_window_up_to_the_platform_limit():
     """Sem teto de duração: quem decide início e fim é a história escolhida pela IA."""
     words = make_words(n_sentences=60)  # frases de ~3 s
     s, e = snap_clip(words, peak=90.0, start=60.0, end=120.0)
-    assert s <= 60.0 + 3.0 and e >= 120.0 and e - s <= MAX_LEN  # ~1 minuto inteiro
+    assert s <= 60.0 + 3.0 and e >= 119.0 and e - s <= MAX_LEN  # ~1 minuto inteiro
     s, e = snap_clip(words, peak=90.0, start=40.0, end=170.0)  # janela absurda: só o limite
     assert e - s <= MAX_LEN and s <= 90.0 - 6.0 and e >= 93.0
 
@@ -100,13 +100,22 @@ def test_tight_snap_keeps_the_trigger_that_comes_long_before_the_peak():
     assert s <= 63.0, (s, e)
 
 
-def test_tight_snap_does_not_end_before_the_topic_end_so_the_payoff_survives():
-    """A IA costuma fechar o momento cedo: a resposta engraçada vem logo depois do fim dela."""
-    words = make_words(n_sentences=60)
+def test_tight_snap_ends_at_the_first_sentence_end_after_the_ai_end():
+    """Sem folga fixa: só termina a frase em andamento (D2)."""
+    words = make_words(n_sentences=60)  # frase k vai de 3k a 3k+2.9
     s, e = snap_clip(words, peak=90.0, start=80.0, end=100.0)
-    assert e >= 100.0, (s, e)  # antes o fim era cortado em pico + 6 s
-    assert e <= 100.0 + TOPIC_TAIL + 3.0
+    assert e == 101.9, (s, e)  # a frase que estava no meio em 100 s termina em 101.9
     _assert_sentence_aligned(words, s, e)
+
+
+def test_tight_snap_keeps_an_end_that_already_closes_a_sentence():
+    words = make_words(n_sentences=60)
+    s, e = snap_clip(words, peak=90.0, start=80.0, end=98.9)
+    assert e == 98.9
+
+
+def test_platform_limit_is_sixty_seconds():
+    assert MAX_LEN == 60.0
 
 
 def test_story_mode_keeps_the_wide_window():

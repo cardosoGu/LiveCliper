@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .snap import sentence_ends, sentence_starts
 
-SINGLE_MAX = 65.0
+SINGLE_MAX = 60.0
 PART_MIN = 25.0
 PART_MAX = 58.0
 SERIES_MAX = 116.0  # 2 × PART_MAX

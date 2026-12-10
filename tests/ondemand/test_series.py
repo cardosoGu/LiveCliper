@@ -35,3 +35,8 @@ def test_too_long_for_two_parts_returns_none():
 def test_no_sentence_break_returns_none():
     words = [{"word": "blablabla", "start": 0.0, "end": 100.0}]
     assert split_parts(words, 0.0, 100.0) is None
+
+
+def test_single_clip_limit_is_sixty_seconds():
+    from liveclips.ondemand.series import SINGLE_MAX
+    assert SINGLE_MAX == 60.0

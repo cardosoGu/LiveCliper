@@ -10,8 +10,7 @@ MIN_PRE_ROLL = 6.0
 MIN_POST_ROLL = 3.0
 SEARCH = 8.0
 SEARCH_TIGHT = 3.0   # busca de borda no modo curto
-TOPIC_TAIL = 6.0     # folga depois do fim do momento: a IA fecha cedo e a resposta engraçada vem logo depois
-MAX_LEN = 65.0
+MAX_LEN = 60.0
 MIN_LEN = 15.0
 REACTION_MAX = 6.0
 
@@ -82,21 +81,23 @@ def snap_clip(words: list[dict], peak: float, start: float, end: float,
     if not words:
         return None
     search = SEARCH_TIGHT if tight else SEARCH
-    orig_end = end
-    if tight:  # a janela é a da história escolhida pela IA (do gatilho ao desfecho): sem teto de
-        end = end + TOPIC_TAIL  # duração, só o limite de max_len; ela costuma fechar cedo, daí a folga
     starts, ends = sentence_starts(words), sentence_ends(words)
     s_hi, e_lo = peak - MIN_PRE_ROLL, peak + MIN_POST_ROLL
     s = _nearest(starts, start, start - search, min(start + search, s_hi))
     if s is None:
         s = _nearest([w["start"] for w in words], start, start - search, s_hi)
-    e = _nearest(ends, end, max(end - search, e_lo), end + search)
+    e = None
+    if tight:  # sem folga fixa: só termina a frase que estiver em andamento no fim escolhido
+        after = [b for b in ends if max(end - 0.3, e_lo) <= b <= end + SEARCH]
+        e = after[0] if after else None
+    if e is None:
+        e = _nearest(ends, end, max(end - search, e_lo), end + search)
     if e is None:
         e = _nearest([w["end"] for w in words], end, e_lo, end + search)
     if s is None or e is None:
         return None
     if tight and e - s < MIN_LEN:  # o recorte curto ficou pequeno: estende o fim até o piso
-        longer = [b for b in ends if s + MIN_LEN <= b <= min(orig_end + search, s + max_len)]
+        longer = [b for b in ends if s + MIN_LEN <= b <= min(end + search, s + max_len)]
         if not longer:
             return None
         e = longer[0]
