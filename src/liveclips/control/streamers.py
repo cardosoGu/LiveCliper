@@ -12,22 +12,18 @@ class StreamerDesk:
         self.db = db
 
     @staticmethod
-    def keys_from(name: str, handles_text: str) -> list[str]:
-        """Uma chave por linha (ou separada por vírgula); o próprio nome também vale, para
-        casar quando o vídeo não traz handle."""
+    def keys_from(handles_text: str) -> list[str]:
+        """Uma chave por linha (ou separada por vírgula). O nome não entra aqui: ele casa à
+        parte (find_registered), para o vídeo sem handle ainda achar o streamer."""
         keys: list[str] = []
         for line in (handles_text or "").replace(",", "\n").splitlines():
             k = channel_key(line)
             if k and k not in keys:
                 keys.append(k)
-        own = channel_key(name)
-        if own and own not in keys:
-            keys.append(own)
         return keys
 
     def handles_text(self, streamer: dict) -> str:
-        """O que aparece no formulário de edição: todas as chaves guardadas. A chave do nome
-        volta a ser somada ao salvar (keys_from deduplica), então mostrá-la é inofensivo."""
+        """O que aparece no formulário de edição: exatamente as chaves guardadas."""
         return "\n".join(k for k in streamer["handles"].split("\n") if k)
 
     def save(self, name: str, handles_text: str, humor: str, rivals: str, avoid: str,
@@ -35,9 +31,11 @@ class StreamerDesk:
         name = " ".join((name or "").split())
         if not name:
             return "O nome não pode ficar vazio."
-        keys = self.keys_from(name, handles_text)
+        keys = self.keys_from(handles_text)
+        mine = {k for k in [*keys, channel_key(name)] if k}
         for other in self.db.list_streamers():
-            if other["id"] != streamer_id and set(keys) & set(other["handles"].split("\n")):
+            theirs = {k for k in other["handles"].split("\n") if k} | {channel_key(other["name"])}
+            if other["id"] != streamer_id and mine & theirs:
                 return f"Esse canal já está cadastrado em \"{other['name']}\"."
         fields = dict(name=name[:LIMITS["name"]], handles="\n".join(keys),
                       humor=(humor or "").strip()[:LIMITS["humor"]],
@@ -45,15 +43,15 @@ class StreamerDesk:
                       avoid=(avoid or "").strip()[:LIMITS["avoid"]])
         if streamer_id is None:
             self.db.add_streamer(**fields)
-            return f"✅ {name} cadastrado." + self._handle_warning(name, keys)
+            return f"✅ {name} cadastrado." + self._handle_warning(keys)
         if self.db.get_streamer(streamer_id) is None:
             return "Esse streamer não existe mais."
         self.db.update_streamer(streamer_id, **fields)
-        return f"✅ {name} atualizado." + self._handle_warning(name, keys)
+        return f"✅ {name} atualizado." + self._handle_warning(keys)
 
     @staticmethod
-    def _handle_warning(name: str, keys: list[str]) -> str:
-        if keys == [channel_key(name)]:
+    def _handle_warning(keys: list[str]) -> str:
+        if not keys:
             return (" ⚠️ sem @handle ou link do canal, a IA só reconhece o canal se o nome for "
                     "igual ao handle.")
         return ""

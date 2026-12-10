@@ -4,8 +4,8 @@ from __future__ import annotations
 import re
 from urllib.parse import unquote, urlparse
 
-_NOT_A_CHANNEL = {"watch", "live", "shorts", "playlist", "results", "feed"}
-_HOSTS = re.compile(r"^(www\.)?(youtube\.com|youtu\.be|twitch\.tv|kick\.com)/", re.IGNORECASE)
+_NOT_A_CHANNEL = {"watch", "live", "shorts", "playlist", "results", "feed", "videos", "clip"}
+_HOSTS = re.compile(r"^((www|m)\.)?(youtube\.com|youtu\.be|twitch\.tv|kick\.com)/", re.IGNORECASE)
 
 
 def channel_key(text: str) -> str:
@@ -17,12 +17,17 @@ def channel_key(text: str) -> str:
         return ""
     if "://" in t or _HOSTS.match(t):
         parsed = urlparse(t if "://" in t else "https://" + t)
+        if parsed.netloc.lower().removeprefix("www.") == "youtu.be":
+            return ""  # youtu.be/<id> é um vídeo, não um canal
         segs = [unquote(s) for s in parsed.path.split("/") if s]
         if not segs:
             return ""
-        if segs[0].lower() == "channel" and len(segs) > 1:
-            return f"channel/{segs[1]}".lower()
-        if segs[0].lower() in _NOT_A_CHANNEL:
+        first = segs[0].lower()
+        if first == "channel":
+            return f"channel/{segs[1]}".lower() if len(segs) > 1 else ""
+        if first in ("c", "user"):  # youtube.com/c/Nome e /user/Nome
+            return segs[1].removeprefix("@").lower() if len(segs) > 1 else ""
+        if first in _NOT_A_CHANNEL:
             return ""
         return segs[0].removeprefix("@").lower()
     return " ".join(t.removeprefix("@").lower().split())
@@ -41,11 +46,24 @@ def _cut(text: str, n: int) -> str:
     return text if len(text) <= n else text[:n].rstrip() + "…"
 
 
+def find_registered(db, keys: list[str]) -> dict | None:
+    """O streamer cujo handle OU nome (como chave) bate com alguma das chaves. O nome não é
+    guardado junto dos handles: renomear não deixa chave velha e vírgula no nome não quebra nada."""
+    wanted = {k for k in keys if k}
+    if not wanted:
+        return None
+    for s in db.list_streamers():  # poucos cadastros: comparar em Python basta
+        own = {k for k in s["handles"].split("\n") if k} | {channel_key(s["name"])}
+        if wanted & own:
+            return s
+    return None
+
+
 def streamer_block(db, *channel_hints: str | None) -> str:
     """Contexto curto do canal para os prompts; vazio se o streamer não estiver cadastrado."""
     if db is None:
         return ""
-    streamer = db.find_streamer([channel_key(h or "") for h in channel_hints])
+    streamer = find_registered(db, [channel_key(h or "") for h in channel_hints])
     if streamer is None:
         return ""
     lines = [f"CONTEXTO DO CANAL — {streamer['name']}. Serve só para entender referências e "

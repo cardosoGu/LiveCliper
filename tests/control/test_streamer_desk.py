@@ -1,13 +1,13 @@
 from liveclips.control.streamers import StreamerDesk
 
 
-def test_save_new_streamer_normalizes_handles_and_adds_the_name(db):
+def test_save_new_streamer_normalizes_handles_without_storing_the_name(db):
     desk = StreamerDesk(db)
     msg = desk.save("El Gato", "@ElGato\nhttps://www.youtube.com/@ElGato/live\nyoutube.com/channel/UCabc",
                     "o chat zoa ele", "Xerex", "bastidor")
     assert "cadastrado" in msg
     s = db.list_streamers()[0]
-    assert s["handles"].split("\n") == ["elgato", "channel/ucabc", "el gato"]
+    assert s["handles"].split("\n") == ["elgato", "channel/ucabc"]
     assert s["humor"] == "o chat zoa ele"
 
 
@@ -24,11 +24,11 @@ def test_save_refuses_a_channel_already_used_by_another_streamer(db):
     assert len(db.list_streamers()) == 1
 
 
-def test_edit_keeps_own_channel_and_shows_every_stored_key(db):
+def test_edit_keeps_own_channel_and_shows_only_what_was_typed(db):
     desk = StreamerDesk(db)
     desk.save("El Gato", "@elgato", "a", "", "")
     s = db.list_streamers()[0]
-    assert desk.handles_text(s).split("\n") == ["elgato", "el gato"]
+    assert desk.handles_text(s) == "elgato"
     assert "atualizado" in desk.save("El Gato", "@elgato", "novo", "", "", streamer_id=s["id"])
     assert db.get_streamer(s["id"])["humor"] == "novo"
 
@@ -55,6 +55,7 @@ def test_rename_keeps_the_real_handle_when_it_equals_the_old_name_key(db):
     s = db.list_streamers()[0]
     desk.save("Gaules Oficial", desk.handles_text(s), "", "", "", streamer_id=s["id"])
     assert db.find_streamer(["gaules"]) is not None
+    assert db.get_streamer(s["id"])["handles"] == "gaules"  # sem chave velha do nome
 
 
 def test_save_warns_when_only_the_name_key_exists(db):
@@ -70,3 +71,30 @@ def test_list_text_stays_within_discord_limit_with_footer(db):
     text = desk.list_text()
     assert len(text) <= 2000
     assert "A IA usa esse contexto" in text and "e mais" in text
+
+
+def test_warning_only_when_no_handle_was_typed_even_if_handle_equals_the_name(db):
+    desk = StreamerDesk(db)
+    assert "sem @handle" not in desk.save("Gaules", "@gaules", "", "", "")
+
+
+def test_rename_leaves_no_stale_name_key_and_does_not_block_the_old_name(db):
+    desk = StreamerDesk(db)
+    desk.save("El Gato", "@elgato", "", "", "")
+    s = db.list_streamers()[0]
+    desk.save("Gato", desk.handles_text(s), "", "", "", streamer_id=s["id"])
+    assert "já está cadastrado" not in desk.save("El Gato", "@outro", "", "", "")
+
+
+def test_name_with_comma_does_not_create_junk_keys(db):
+    desk = StreamerDesk(db)
+    desk.save("Foo, Bar", "@foobar", "", "", "")
+    s = db.list_streamers()[0]
+    assert s["handles"] == "foobar"
+    assert "já está cadastrado" not in desk.save("Foo", "@foo", "", "", "")
+
+
+def test_name_collision_between_streamers_is_refused(db):
+    desk = StreamerDesk(db)
+    desk.save("El Gato", "@elgato", "", "", "")
+    assert "já está cadastrado" in desk.save("el gato", "@outro", "", "", "")

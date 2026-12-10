@@ -13,6 +13,12 @@ from liveclips.ai.streamers import BLOCK_CAP, channel_key, streamer_block
     ("El Gato", "el gato"),
     ("https://www.youtube.com/watch?v=xyz", ""),
     ("", ""),
+    ("https://www.youtube.com/c/GatoCanal", "gatocanal"),
+    ("https://www.youtube.com/user/GatoUser", "gatouser"),
+    ("https://www.youtube.com/channel", ""),
+    ("https://twitch.tv/videos/123", ""),
+    ("https://youtu.be/abc123", ""),
+    ("m.youtube.com/@ElGato", "elgato"),
 ])
 def test_channel_key_normalizes_handles_and_links(text, key):
     assert channel_key(text) == key
@@ -62,3 +68,9 @@ def test_block_is_capped(db):
     db.add_streamer(name="Longo", handles="longo", humor="a" * 5000, rivals="b" * 5000,
                     avoid="c" * 5000)
     assert len(streamer_block(db, "longo")) <= BLOCK_CAP
+
+
+def test_block_matches_the_registered_name_even_without_handles(db):
+    db.add_streamer(name="El Gato", handles="", humor="o chat zoa ele")
+    assert "El Gato" in streamer_block(db, "El Gato")
+    assert streamer_block(db, "outro") == ""
