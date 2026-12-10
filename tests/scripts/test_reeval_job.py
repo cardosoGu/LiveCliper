@@ -33,3 +33,17 @@ def test_reeval_devolve_so_rejeitados_do_job(tmp_path):
     assert db.get(out.id).state is State.REJECTED_AI
     assert db.get_job(jid)["state"] == "evaluating"
     assert db.get_job(other)["state"] == "queued"
+
+
+def test_reeval_sem_rejeitados_nao_mexe_no_estado_do_job(tmp_path):
+    path = str(tmp_path / "t.db")
+    db = DB(path)
+    jid = db.create_job("u", "", None, None)
+    db.update_job(jid, state="done")
+    ok = make_candidate(clip_id="o", job_id=jid, state=State.AWAITING_APPROVAL, reason="x")
+    db.insert_candidate(ok)
+
+    _load_main()(jid, path)
+
+    assert db.get_job(jid)["state"] == "done"
+    assert db.get(ok.id).state is State.AWAITING_APPROVAL

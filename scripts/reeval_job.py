@@ -1,7 +1,9 @@
 """Devolve à fila de avaliação os trechos de um job rejeitados pela IA, para reavaliar com o prompt novo.
 
 Os caminhos de vídeo no banco são do container (/data/media/...): rode dentro dele.
-    python scripts/reeval_job.py <job_id> [/data/liveclips.db]
+scripts/ não faz parte da imagem: copie o script para dentro e rode:
+    docker compose cp scripts/reeval_job.py app:/tmp/reeval_job.py
+    docker compose exec app python /tmp/reeval_job.py <job_id> [/data/liveclips.db]
 """
 from __future__ import annotations
 
@@ -19,7 +21,8 @@ def main(job_id: int, db_path: str) -> None:
             c.state, c.reason = State.DETECTED, None
             db.update(c)
             n += 1
-    db.update_job(job_id, state="evaluating")  # o job volta a postar o resumo quando acabar
+    if n:  # sem trecho devolvido, o estado do job não muda
+        db.update_job(job_id, state="evaluating")  # o job volta a postar o resumo quando acabar
     print(f"{n} trecho(s) do job {job_id} voltaram para a fila")
 
 
