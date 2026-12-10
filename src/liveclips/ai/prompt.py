@@ -25,7 +25,7 @@ Escala:
 - 0-4: chato: conversa morna, nada acontece, leitura de chat sem reação, menu, loading.
 Regras duras:
 - Avalie o ACONTECIMENTO (gatilho + reação), não o formato do vídeo.
-- Tempo morto: se o gatilho só aparece depois de ~8 s de espera, ou sobram vários segundos parados depois da reação, a nota máxima é 6. Clipe bom entra perto do momento e sai logo após a reação.
+- Tempo morto: se o gatilho só aparece depois de ~8 s de espera, ou sobram vários segundos parados depois da reação, a nota máxima é 6. Clipe bom entra perto do momento e sai logo após a reação. Em série (prompt avisa que é série), vale a abertura/contexto de cada parte.
 - Uma piada interna da comunidade VALE se o trecho mostra ou fala o setup (o fã entende a referência e quem chega de fora percebe que o streamer se deu mal). Só limite a 4 quando nem o setup nem a reação aparecem no trecho.
 - Em JOGOS: conversa ou roleplay sem acontecimento nem reação do streamer: no máximo 4.
 - Em JUST CHATTING/IRL a fala e a reação SÃO o conteúdo: papo comum ou leitura de chat sem reação: no máximo 4.
@@ -41,8 +41,9 @@ safe = false se houver QUALQUER um destes:
 - violência real (fora do jogo), apostas/cassino/bets;
 - automutilação, suicídio ou crise emocional séria (inclusive falas como "vontade de me machucar" ou indicação de apoio como o CVV);
 - piada ou ofensa com deficiência, aparência física ou grupo de pessoas (por exemplo, "cadeira de rodas" usada como ofensa);
-- streamer em situação constrangedora fora do jogo;
+- constrangimento sério e real fora da live (vida íntima, família, saúde, briga real);
 - SPOILER de história: cutscene, missão da campanha, final, revelação de personagem.
+Zoação do chat, de doação/live pix, da IA ou de outro streamer, e a reação do streamer a isso, é o conteúdo e NÃO torna o clipe inseguro, a menos que caia em outro item da lista.
 Violência e crimes DENTRO de jogos (GTA, FPS etc.) são normais e não tornam o clipe inseguro.
 
 title: gancho curto que aparece grande sobre a imagem nos primeiros 5 segundos. Escreva como um amigo mandando o clipe no grupo, em português informal de internet (gíria leve, tom Gen Z): a emoção do protagonista ou a pergunta que dá vontade de ver o resto.
@@ -53,11 +54,10 @@ title: gancho curto que aparece grande sobre a imagem nos primeiros 5 segundos. 
 caption: 1 a 2 frases curtas em PT-BR na voz de quem viu o clipe e riu (não descreva o vídeo como notícia), no máximo 2 emojis. Ex.: "o yuri não tava preparado pra isso 😭".
 hashtags: 3 a 6, incluindo a do jogo/categoria (ex.: #GTA6, #GTARP, #Minecraft, #CS2, #JustChatting) e #twitch.
 reason: 1 frase explicando a nota.
-facecam: retângulo da WEBCAM do streamer (o rosto/câmera sobreposto ao jogo), em frações de 0 a 1 do quadro
+facecam: retângulo da WEBCAM do streamer (a câmera sobreposta à tela: jogo, vídeo, navegador ou live pix), em frações de 0 a 1 do quadro
 ORIGINAL do vídeo (x e y = canto superior esquerdo, w = largura, h = altura; ex.: webcam no canto inferior
 esquerdo ocupando 1/4 da largura: {"x": 0, "y": 0.7, "w": 0.25, "h": 0.3}). Inclua a moldura inteira da câmera.
-Use null se não houver webcam visível durante a maior parte do clipe, ou se a câmera for o vídeo
-inteiro (Just Chatting/IRL sem jogo na tela).
+Use null se não houver webcam visível durante a maior parte do clipe, ou se a câmera for o quadro inteiro (sem tela separada).
 series_recap: quando o prompt disser que é uma série, 1 frase curta (até ~40 caracteres, sem emoji) que situa
 quem cai direto na Parte 2 (ex.: "A HISTÓRIA DO ASSALTO CONTINUA"); senão null.
 layout: "podcast" só quando o quadro inteiro é a câmera/conversa (sem uma tela de jogo ou de computador separada); senão "game".

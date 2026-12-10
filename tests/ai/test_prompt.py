@@ -31,3 +31,19 @@ def test_title_and_caption_ask_for_gen_z_voice_with_good_and_bad_examples():
 
 def test_prompt_explains_screen_relevant():
     assert "screen_relevant" in SYSTEM_PROMPT and "live pix" in SYSTEM_PROMPT
+
+
+def test_safety_list_embarrassment_is_narrowed_and_zoacao_is_content():
+    assert "streamer em situação constrangedora fora do jogo" not in SYSTEM_PROMPT
+    assert "constrangimento sério e real fora da live" in SYSTEM_PROMPT
+    assert "NÃO torna o clipe inseguro" in SYSTEM_PROMPT
+
+
+def test_dead_time_rule_has_series_exception():
+    assert "Em série" in SYSTEM_PROMPT and "abertura/contexto de cada parte" in SYSTEM_PROMPT
+
+
+def test_facecam_wording_reserves_null_for_camera_as_whole_frame():
+    assert "a câmera sobreposta à tela: jogo, vídeo, navegador ou live pix" in SYSTEM_PROMPT
+    assert "se a câmera for o quadro inteiro (sem tela separada)" in SYSTEM_PROMPT
+    assert "sobreposto ao jogo" not in SYSTEM_PROMPT
