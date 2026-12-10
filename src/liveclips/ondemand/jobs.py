@@ -21,7 +21,7 @@ from . import ingest, longtranscribe, signals
 from .source import Source, SourceError, resolve_source
 from .peaks import pick_peaks
 from .series import SERIES_MAX, SINGLE_MAX, split_parts
-from .snap import snap_clip
+from .snap import MAX_LEN, snap_clip
 from .topics import Topic, choose_topics
 
 log = logging.getLogger(__name__)
@@ -314,12 +314,13 @@ class OnDemandRunner:
         existing = {c.clip_id: c for c in self.db.job_candidates(job["id"])}
         clips = []  # (início, fim, series_id, parte, partes), tempos relativos à fonte
         for t in topics:
-            whole = snap_clip(transcript.words, t.peak, t.start, t.end, rms, max_len=SERIES_MAX)
+            whole = snap_clip(transcript.words, t.peak, t.start, t.end, rms,
+                              max_len=SERIES_MAX if t.story else MAX_LEN, tight=not t.story)
             if whole is None:
                 continue
             parts = split_parts(transcript.words, *whole) if whole[1] - whole[0] > SINGLE_MAX else None
             if parts is None and whole[1] - whole[0] > SINGLE_MAX:
-                single = snap_clip(transcript.words, t.peak, t.start, t.end, rms)
+                single = snap_clip(transcript.words, t.peak, t.start, t.end, rms, tight=False)
                 if single is None:
                     continue
                 parts = [single]

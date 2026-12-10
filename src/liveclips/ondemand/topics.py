@@ -17,10 +17,14 @@ Abaixo estão trechos da transcrição de um vídeo, um por PICO de interesse (r
 explodindo, parte mais repetida pelo público). Cada linha começa com o tempo [m:ss].
 
 Para CADA pico, decida se ali tem um corte que prende quem rola o feed:
-- manter=true só se houver um momento claro (história engraçada, treta, revelação, reação
-  forte, frase marcante) que se entende sem o resto do vídeo;
-- inicio e fim em SEGUNDOS desde o começo do vídeo, cobrindo o ASSUNTO COMPLETO (de ~20 s a
-  ~3 min): comece onde o assunto começa e termine depois do desfecho/reação;
+- manter=true só se houver um momento claro: o streamer se dando mal (é alvo do chat, de uma
+  doação, da IA ou de outro streamer e reage), treta, reação forte a algo inesperado, frase
+  marcante ou uma história engraçada. Piada interna da comunidade vale se o setup aparece no trecho;
+- inicio e fim em SEGUNDOS desde o começo do vídeo: a janela do ACONTECIMENTO, não do assunto.
+  Comece uns 3 a 5 s antes do gatilho (só o que é preciso para entender) e termine logo depois
+  da reação. Alvo: 15 a 35 s. NUNCA inclua minutos de espera antes do momento;
+- historia=true apenas quando o momento é uma narrativa que não cabe em 35 s (uma história
+  contada em etapas, com virada no fim); aí a janela pode chegar a ~2 min. Na dúvida, historia=false;
 - motivo: 1 frase.
 Responda só o JSON pedido, com um item por pico (campo "pico" = número do pico).
 
@@ -34,6 +38,7 @@ class TopicCut(BaseModel):
     inicio: float
     fim: float
     motivo: str
+    historia: bool = False
 
 
 class TopicsAnswer(BaseModel):
@@ -46,6 +51,7 @@ class Topic:
     start: float
     end: float
     why: str
+    story: bool = False
 
 
 def fmt_time(t: float) -> str:
@@ -75,12 +81,13 @@ def parse_topics(answer: TopicsAnswer, peaks: list[int]) -> list[Topic]:
         if not c.manter or not 0 <= c.pico < len(peaks) or c.fim <= c.inicio:
             continue
         peak = min(max(float(peaks[c.pico]), c.inicio + MIN_PRE_ROLL), c.fim - MIN_POST_ROLL)
-        chosen.append(Topic(peak, float(c.inicio), float(c.fim), c.motivo))
+        chosen.append(Topic(peak, float(c.inicio), float(c.fim), c.motivo, c.historia))
     chosen.sort(key=lambda t: t.start)
     merged: list[Topic] = []
     for t in chosen:  # picos no mesmo assunto viram um corte só
         if merged and t.start < merged[-1].end:
             merged[-1].end = max(merged[-1].end, t.end)
+            merged[-1].story = merged[-1].story or t.story
         else:
             merged.append(t)
     return merged

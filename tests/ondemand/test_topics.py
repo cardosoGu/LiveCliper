@@ -61,3 +61,16 @@ async def test_ask_json_parses_and_raises_when_gemini_fails():
 
     with pytest.raises(AIUnavailable):
         await ask_json(cfg, "p", TopicsAnswer, gemini=bad)
+
+
+def test_story_flag_is_kept_and_merged():
+    ans = TopicsAnswer(cortes=[
+        TopicCut(pico=0, manter=True, inicio=90, fim=140, motivo="a"),
+        TopicCut(pico=1, manter=True, inicio=130, fim=180, motivo="b", historia=True)])
+    [t] = parse_topics(ans, [100, 150])
+    assert t.story is True
+
+
+def test_prompt_asks_for_the_event_window_not_the_whole_subject():
+    p = build_topics_prompt("x", WORDS, [110], "")
+    assert "ASSUNTO COMPLETO" not in p and "15 a 35 s" in p and "historia" in p

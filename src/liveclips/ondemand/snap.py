@@ -9,6 +9,9 @@ PAUSE = 0.5
 MIN_PRE_ROLL = 6.0
 MIN_POST_ROLL = 3.0
 SEARCH = 8.0
+SEARCH_TIGHT = 3.0   # busca de borda no modo curto
+MAX_PRE_ROLL = 14.0  # no máximo 14 s antes do pico (o gatilho)
+MAX_POST_ROLL = 6.0  # e 6 s depois (a reação); a risada ainda estende até REACTION_MAX
 MAX_LEN = 65.0
 MIN_LEN = 15.0
 REACTION_MAX = 6.0
@@ -75,18 +78,22 @@ def extend_past_reaction(end: float, words: list[dict], rms_db: np.ndarray | Non
 
 
 def snap_clip(words: list[dict], peak: float, start: float, end: float,
-              rms_db: np.ndarray | None = None,
-              max_len: float = MAX_LEN) -> tuple[float, float] | None:
+              rms_db: np.ndarray | None = None, max_len: float = MAX_LEN,
+              tight: bool = True) -> tuple[float, float] | None:
     if not words:
         return None
+    search = SEARCH_TIGHT if tight else SEARCH
+    if tight:  # a IA costuma abrir a janela demais: fica só gatilho + reação
+        start = max(start, peak - MAX_PRE_ROLL)
+        end = min(end, peak + MAX_POST_ROLL)
     starts, ends = sentence_starts(words), sentence_ends(words)
     s_hi, e_lo = peak - MIN_PRE_ROLL, peak + MIN_POST_ROLL
-    s = _nearest(starts, start, start - SEARCH, min(start + SEARCH, s_hi))
+    s = _nearest(starts, start, start - search, min(start + search, s_hi))
     if s is None:
-        s = _nearest([w["start"] for w in words], start, start - SEARCH, s_hi)
-    e = _nearest(ends, end, max(end - SEARCH, e_lo), end + SEARCH)
+        s = _nearest([w["start"] for w in words], start, start - search, s_hi)
+    e = _nearest(ends, end, max(end - search, e_lo), end + search)
     if e is None:
-        e = _nearest([w["end"] for w in words], end, e_lo, end + SEARCH)
+        e = _nearest([w["end"] for w in words], end, e_lo, end + search)
     if s is None or e is None:
         return None
     if e - s > max_len:  # o maior trecho ≤ max_len que ainda contém o pico

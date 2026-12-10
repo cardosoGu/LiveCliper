@@ -70,7 +70,7 @@ def make(db, tmp_path, meta=None, topics_exc=None, calls=None, topic=None):
         calls.append("topics")
         if topics_exc:
             raise topics_exc
-        return [topic or Topic(peak=40.0, start=30.0, end=60.0, why="boa")]
+        return [topic or Topic(peak=40.0, start=26.0, end=60.0, why="boa")]
 
     async def probe_dims(path):
         return 1920, 1080
@@ -308,7 +308,7 @@ async def test_age_restricted_video_gets_a_clear_message(db, tmp_path):
 
 async def test_long_topic_becomes_a_series_of_parts(db, tmp_path):
     # as palavras falsas só vão até ~120 s: o assunto de ~105 s cabe nelas
-    r, notes, _ = make(db, tmp_path, topic=Topic(peak=60.0, start=10.0, end=115.0, why="longo"))
+    r, notes, _ = make(db, tmp_path, topic=Topic(peak=60.0, start=10.0, end=115.0, why="longo", story=True))
     jid = r.enqueue("https://youtu.be/x", "", 1, 2)
     await r.process(db.get_job(jid))
     cands = sorted(db.job_candidates(jid), key=lambda c: c.part)
@@ -322,7 +322,7 @@ async def test_long_topic_becomes_a_series_of_parts(db, tmp_path):
 
 async def test_series_parts_are_released_together_only_when_all_cut(db, tmp_path):
     r, notes, calls = make(db, tmp_path,
-                           topic=Topic(peak=60.0, start=10.0, end=115.0, why="longo"))
+                           topic=Topic(peak=60.0, start=10.0, end=115.0, why="longo", story=True))
     states_at_cut = []
     orig = r.ops.download_section
 
@@ -342,7 +342,7 @@ async def test_series_parts_are_released_together_only_when_all_cut(db, tmp_path
 async def test_series_with_failed_part_is_not_released(db, tmp_path):
     from liveclips.ondemand.jobs import CUTTING_REASON
     r, notes, calls = make(db, tmp_path,
-                           topic=Topic(peak=60.0, start=10.0, end=115.0, why="longo"))
+                           topic=Topic(peak=60.0, start=10.0, end=115.0, why="longo", story=True))
     orig = r.ops.download_section
     n = {"i": 0}
 

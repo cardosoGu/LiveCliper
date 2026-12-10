@@ -1,8 +1,8 @@
 import numpy as np
 
 from liveclips.ondemand.peaks import pick_peaks
-from liveclips.ondemand.snap import (MAX_LEN, ends_sentence, extend_past_reaction, sentences,
-                                     snap_clip)
+from liveclips.ondemand.snap import (MAX_LEN, MAX_POST_ROLL, MAX_PRE_ROLL, ends_sentence,
+                                     extend_past_reaction, sentences, snap_clip)
 
 
 def make_words(n_sentences=40, words_per=5, gap=0.1, word_len=0.5):
@@ -29,7 +29,7 @@ def test_ends_sentence_ignores_ellipsis():
 
 def test_snap_lands_on_sentence_edges_without_cutting_words():
     words = make_words()
-    clip = snap_clip(words, peak=40.0, start=31.3, end=55.2)
+    clip = snap_clip(words, peak=40.0, start=27.3, end=55.2)
     assert clip is not None
     s, e = clip
     starts = {w["start"] for w in words}
@@ -82,3 +82,17 @@ def test_reaction_does_not_stretch_end_without_laughter():
     rms = np.full(60, -30.0)
     rms[10] = -15.0  # ainda é a fala que acabou de terminar
     assert extend_past_reaction(10.4, words, rms) == 10.4
+
+
+def test_tight_snap_keeps_the_trigger_and_reaction_only():
+    words = make_words(n_sentences=60)  # frases de ~3 s
+    s, e = snap_clip(words, peak=90.0, start=40.0, end=170.0)  # a IA abriu 130 s
+    assert 90.0 - s <= MAX_PRE_ROLL + 3.0 and s <= 90.0 - 6.0
+    assert e - 90.0 <= MAX_POST_ROLL + 3.0 and e >= 93.0
+    assert e - s <= 35.0
+
+
+def test_story_mode_keeps_the_wide_window():
+    words = make_words(n_sentences=60)
+    s, e = snap_clip(words, peak=90.0, start=40.0, end=150.0, tight=False, max_len=116.0)
+    assert e - s > 65.0
