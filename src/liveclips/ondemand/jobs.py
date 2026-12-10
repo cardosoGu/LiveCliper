@@ -18,7 +18,7 @@ from ..core.models import Candidate, State
 from ..core.timeutil import parse_iso, utcnow
 from ..processing.ffmpeg import probe_dimensions
 from ..processing.subtitles import build_cues, cues_to_ass
-from . import ingest, longtranscribe, signals
+from . import edit as edit_mod, ingest, longtranscribe, signals
 from .source import Source, SourceError, resolve_source
 from .peaks import pick_peaks
 from .series import SERIES_MAX, SINGLE_MAX, split_parts
@@ -62,6 +62,7 @@ class OnDemandOps:
     rms: Op = signals.rms_db_per_second
     topics: Op = choose_topics
     probe_dims: Op = probe_dimensions
+    edit: Op | None = None  # editor que ouve o áudio; ligado no runner padrão
 
 
 class JobFailed(Exception):
@@ -77,7 +78,7 @@ class OnDemandRunner:
         self.jobs_dir = jobs_dir
         self.media_dir = media_dir
         self.notifier = notifier
-        self.ops = ops or OnDemandOps()
+        self.ops = ops or OnDemandOps(edit=edit_mod.refine_cut)
         if self.ops.transcribe is None:
             async def _transcribe(audio, key, http, work):
                 return await longtranscribe.transcribe_long(
@@ -193,7 +194,7 @@ class OnDemandRunner:
                 return
             score, rms = await self._signals(job, work, meta, source, audio)
             topics = await self._topics(job, work, meta, transcript, score)
-            made = await self._cuts(job, meta, source, transcript, topics, rms)
+            made = await self._cuts(job, work, meta, source, transcript, topics, rms, audio)
         except AIUnavailable:
             self.db.update_job(jid, state="waiting_ai", progress="aguardando a IA voltar…")
             await self._progress(self.db.get_job(jid), "topics", "⏸️ aguardando a IA voltar…")
@@ -312,7 +313,27 @@ class OnDemandRunner:
         path.write_text(json.dumps([asdict(t) for t in topics]), encoding="utf-8")
         return topics
 
-    async def _cuts(self, job, meta, source, transcript, topics, rms) -> int:
+    async def _edited(self, job, work, meta, audio, transcript, t, whole, rms):
+        """O Gemini ouve o trecho com folga e acerta início e fim; falhou, fica `whole`."""
+        if self.ops.edit is None:
+            return whole
+        path = work / "edits.json"
+        cache = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        key = f"{t.start:.1f}-{t.end:.1f}"
+        if key in cache:
+            return tuple(cache[key])
+        await self._progress(job, "edit", "🎧 a IA está ouvindo os momentos para acertar o corte…")
+        context = streamer_block(self.db, meta.credit_hint, meta.channel)
+        got = await self.ops.edit(self.cfg, audio, transcript.words, min(whole[0], t.start),
+                                  max(whole[1], t.end), t.why, rms, work, db=self.db,
+                                  context=context)
+        if got is None:
+            return whole
+        cache[key] = list(got)
+        path.write_text(json.dumps(cache), encoding="utf-8")
+        return tuple(got)
+
+    async def _cuts(self, job, work, meta, source, transcript, topics, rms, audio) -> int:
         existing = {c.clip_id: c for c in self.db.job_candidates(job["id"])}
         clips = []  # (início, fim, series_id, parte, partes), tempos relativos à fonte
         for t in topics:
@@ -324,6 +345,8 @@ class OnDemandRunner:
             if whole is None:
                 log.info("tópico descartado no snap: %s", t)
                 continue
+            if not t.story:
+                whole = await self._edited(job, work, meta, audio, transcript, t, whole, rms)
             parts = split_parts(transcript.words, *whole) if whole[1] - whole[0] > SINGLE_MAX else None
             if parts is None and whole[1] - whole[0] > SINGLE_MAX:
                 single = snap_clip(transcript.words, t.peak, t.start, t.end, rms, tight=False)

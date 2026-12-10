@@ -448,3 +448,58 @@ async def test_topics_without_registered_streamer_get_empty_context(db, tmp_path
     jid = r.enqueue("https://youtu.be/x", "", None, None)
     await r.process(db.get_job(jid))
     assert contexts and all(c == "" for c in contexts)
+
+
+async def test_editor_moves_the_cut_and_is_cached(db, tmp_path):
+    r, notes, calls = make(db, tmp_path)
+    seen = []
+
+    async def fake_edit(cfg, audio, words, start, end, why, rms, work, db=None, context=""):
+        seen.append((start, end, why))
+        return 31.2, 50.3
+
+    r.ops.edit = fake_edit
+    jid = r.enqueue("u", "", None, None)
+    await r.process(db.get_job(jid))
+    [c] = db.job_candidates(jid)
+    assert (c.start_s, c.end_s) == (31.2, 50.3)
+    assert seen and seen[0][2] == "boa" and seen[0][0] <= 30.0 and seen[0][1] >= 60.0
+    assert any("ouvindo" in t for _, t in notes.progress)
+    # rodar de novo (reinício) não chama o editor outra vez
+    db.update_job(jid, state="queued")
+    await r.process(db.get_job(jid))
+    assert len(seen) == 1
+
+
+async def test_editor_failure_keeps_the_text_cut(db, tmp_path):
+    r, _, _ = make(db, tmp_path)
+
+    async def fails(*a, **k):
+        return None
+
+    r.ops.edit = fails
+    jid = r.enqueue("u", "", None, None)
+    await r.process(db.get_job(jid))
+    [c] = db.job_candidates(jid)
+    assert c.start_s <= 34.0 and c.end_s >= 43.0  # o mesmo corte de sempre
+
+
+async def test_story_topics_skip_the_editor(db, tmp_path):
+    r, _, _ = make(db, tmp_path,
+                   topic=Topic(peak=60.0, start=10.0, end=115.0, why="longo", story=True))
+    called = []
+
+    async def fake_edit(*a, **k):
+        called.append(1)
+        return 0.0, 30.0
+
+    r.ops.edit = fake_edit
+    jid = r.enqueue("u", "", None, None)
+    await r.process(db.get_job(jid))
+    assert not called
+
+
+def test_default_runner_turns_the_editor_on(db, tmp_path):
+    from liveclips.ondemand import edit
+    r = OnDemandRunner(db, load_settings({}), None, tmp_path / "j", tmp_path / "m", Notes())
+    assert r.ops.edit is edit.refine_cut
