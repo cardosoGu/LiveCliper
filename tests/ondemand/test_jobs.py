@@ -37,8 +37,10 @@ def words(n=200):
     return out
 
 
-def make(db, tmp_path, meta=None, topics_exc=None, calls=None, topic=None, ws=None):
+def make(db, tmp_path, meta=None, topics_exc=None, calls=None, topic=None, ws=None,
+         contexts=None):
     calls = calls if calls is not None else []
+    contexts = contexts if contexts is not None else []
 
     async def probe(url):
         calls.append("probe")
@@ -66,7 +68,8 @@ def make(db, tmp_path, meta=None, topics_exc=None, calls=None, topic=None, ws=No
     async def rms(audio, work):
         return np.full(120, -30.0)
 
-    async def topics(cfg, title, ws, peaks, instr, db=None):
+    async def topics(cfg, title, ws, peaks, instr, db=None, context=""):
+        contexts.append(context)
         calls.append("topics")
         if topics_exc:
             raise topics_exc
@@ -428,3 +431,20 @@ async def test_topic_dropped_when_both_snaps_fail_is_logged(db, tmp_path, caplog
         await r.process(db.get_job(jid))
     assert db.job_candidates(jid) == []
     assert any("descartado no snap" in rec.getMessage() for rec in caplog.records)
+
+
+async def test_topics_receive_channel_context_for_registered_streamer(db, tmp_path):
+    db.add_streamer(name="Podpah", handles="podpah", humor="o chat zoa o convidado")
+    contexts = []
+    r, _, _ = make(db, tmp_path, contexts=contexts)
+    jid = r.enqueue("https://youtu.be/x", "", None, None)
+    await r.process(db.get_job(jid))
+    assert contexts and any("CONTEXTO DO CANAL" in c for c in contexts)
+
+
+async def test_topics_without_registered_streamer_get_empty_context(db, tmp_path):
+    contexts = []
+    r, _, _ = make(db, tmp_path, contexts=contexts)
+    jid = r.enqueue("https://youtu.be/x", "", None, None)
+    await r.process(db.get_job(jid))
+    assert contexts and all(c == "" for c in contexts)

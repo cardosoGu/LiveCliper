@@ -47,3 +47,10 @@ def test_facecam_wording_reserves_null_for_camera_as_whole_frame():
     assert "a câmera sobreposta à tela: jogo, vídeo, navegador ou live pix" in SYSTEM_PROMPT
     assert "se a câmera for o quadro inteiro (sem tela separada)" in SYSTEM_PROMPT
     assert "sobreposto ao jogo" not in SYSTEM_PROMPT
+
+
+def test_build_prompt_puts_channel_context_before_taste():
+    from liveclips.ai.prompt import build_prompt
+    p = build_prompt({"channel": "elgato"}, "GOSTO DO ADMIN — x", "CONTEXTO DO CANAL — El Gato")
+    assert p.index("CONTEXTO DO CANAL") < p.index("GOSTO DO ADMIN")
+    assert "CONTEXTO DO CANAL" not in build_prompt({"channel": "elgato"})

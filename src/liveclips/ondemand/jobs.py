@@ -13,6 +13,7 @@ from typing import Any, Awaitable, Callable, Protocol
 import numpy as np
 
 from ..ai.evaluator import AIUnavailable
+from ..ai.streamers import streamer_block
 from ..core.models import Candidate, State
 from ..core.timeutil import parse_iso, utcnow
 from ..processing.ffmpeg import probe_dimensions
@@ -305,8 +306,9 @@ class OnDemandRunner:
             return [Topic(**t) for t in json.loads(path.read_text(encoding="utf-8"))]
         await self._progress(job, "topics", "🤖 a IA está escolhendo os momentos…")
         peaks = pick_peaks(score)
+        context = streamer_block(self.db, meta.credit_hint, meta.channel)
         topics = await self.ops.topics(self.cfg, meta.title, transcript.words, peaks,
-                                       job["instructions"], db=self.db)
+                                       job["instructions"], db=self.db, context=context)
         path.write_text(json.dumps([asdict(t) for t in topics]), encoding="utf-8")
         return topics
 

@@ -61,7 +61,7 @@ def fmt_time(t: float) -> str:
 
 
 def build_topics_prompt(title: str, words: list[dict], peaks: list[int],
-                        instructions: str, taste: str = "") -> str:
+                        instructions: str, taste: str = "", context: str = "") -> str:
     sents = sentences(words)
     blocks = []
     for k, p in enumerate(peaks):
@@ -70,6 +70,8 @@ def build_topics_prompt(title: str, words: list[dict], peaks: list[int],
         blocks.append(f"### Pico {k} (em {fmt_time(p)})\n" + ("\n".join(lines) or "(sem fala)"))
     head = TOPICS_PROMPT.format(title=title or "(sem título)",
                                 instructions=instructions.strip() or "(nenhuma)")
+    if context:
+        head += "\n\n" + context
     if taste:
         head += "\n\n" + taste
     return head + "\n\n" + "\n\n".join(blocks)
@@ -94,9 +96,9 @@ def parse_topics(answer: TopicsAnswer, peaks: list[int]) -> list[Topic]:
 
 
 async def choose_topics(cfg, title: str, words: list[dict], peaks: list[int],
-                        instructions: str, ask=ask_json, db=None) -> list[Topic]:
+                        instructions: str, ask=ask_json, db=None, context: str = "") -> list[Topic]:
     if not peaks:
         return []
-    prompt = build_topics_prompt(title, words, peaks, instructions, taste_block(db))
+    prompt = build_topics_prompt(title, words, peaks, instructions, taste_block(db), context)
     answer = await ask(cfg, prompt, TopicsAnswer, db=db)
     return parse_topics(answer, peaks)

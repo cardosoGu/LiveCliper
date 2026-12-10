@@ -10,6 +10,7 @@ from ..core.config import Settings
 from ..core.db import DB
 from .gemini import gemini_evaluate
 from .prompt import build_prompt
+from .streamers import streamer_block
 from .taste import taste_block
 from .verdict import Verdict, parse_verdict
 
@@ -31,7 +32,8 @@ class Evaluator:
     async def evaluate(self, video_path: Path, meta: dict) -> Verdict:
         if not (self.cfg.gemini_api_keys or self.cfg.gemini_api_key):
             raise AIUnavailable("nenhuma chave do Gemini configurada")
-        prompt = build_prompt(meta, taste_block(self.db))
+        context = streamer_block(self.db, meta.get("channel"))
+        prompt = build_prompt(meta, taste_block(self.db), context)
         try:
             raw = await self.gemini_fn(video_path, prompt)
         except Exception as e:  # cota, rede, sobrecarga: vale tentar de novo mais tarde

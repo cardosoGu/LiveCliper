@@ -74,3 +74,21 @@ def test_story_flag_is_kept_and_merged():
 def test_prompt_asks_for_the_event_window_not_the_whole_subject():
     p = build_topics_prompt("x", WORDS, [110], "")
     assert "ASSUNTO COMPLETO" not in p and "15 a 35 s" in p and "historia" in p
+
+
+def test_topics_prompt_includes_channel_context_before_taste():
+    p = build_topics_prompt("t", WORDS, [110], "", taste="GOSTO DO ADMIN — x",
+                            context="CONTEXTO DO CANAL — El Gato")
+    assert p.index("CONTEXTO DO CANAL") < p.index("GOSTO DO ADMIN")
+
+
+async def test_choose_topics_passes_context_to_the_prompt():
+    seen = []
+
+    async def ask(cfg, prompt, schema, db=None):
+        seen.append(prompt)
+        return TopicsAnswer(cortes=[])
+
+    await choose_topics(load_settings({}), "t", WORDS, [110], "", ask=ask,
+                        context="CONTEXTO DO CANAL — El Gato")
+    assert "CONTEXTO DO CANAL — El Gato" in seen[0]

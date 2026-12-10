@@ -172,3 +172,26 @@ async def test_invalid_json_is_not_unavailable(db):
 
     with pytest.raises(VerdictError):
         await Evaluator(cfg(), db, gemini).evaluate(VIDEO, {})
+
+
+async def test_evaluator_adds_channel_context_for_registered_streamer(db):
+    db.add_streamer(name="El Gato", handles="elgato", humor="o chat vive zoando o Gato")
+    seen = []
+
+    async def gemini(path, prompt):
+        seen.append(prompt)
+        return GOOD
+
+    await Evaluator(cfg(), db, gemini).evaluate(VIDEO, {"channel": "ElGato"})
+    assert "CONTEXTO DO CANAL — El Gato" in seen[0] and "zoando o Gato" in seen[0]
+
+
+async def test_evaluator_without_registered_streamer_has_no_context(db):
+    seen = []
+
+    async def gemini(path, prompt):
+        seen.append(prompt)
+        return GOOD
+
+    await Evaluator(cfg(), db, gemini).evaluate(VIDEO, {"channel": "ninguem"})
+    assert "CONTEXTO DO CANAL" not in seen[0]
