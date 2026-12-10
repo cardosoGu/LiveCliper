@@ -316,7 +316,11 @@ class OnDemandRunner:
         for t in topics:
             whole = snap_clip(transcript.words, t.peak, t.start, t.end, rms,
                               max_len=SERIES_MAX if t.story else MAX_LEN, tight=not t.story)
+            if whole is None and not t.story:  # busca curta sem borda (pausa na fala): tenta a larga
+                whole = snap_clip(transcript.words, t.peak, t.start, t.end, rms,
+                                  max_len=MAX_LEN, tight=False)
             if whole is None:
+                log.info("tópico descartado no snap: %s", t)
                 continue
             parts = split_parts(transcript.words, *whole) if whole[1] - whole[0] > SINGLE_MAX else None
             if parts is None and whole[1] - whole[0] > SINGLE_MAX:

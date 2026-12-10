@@ -37,7 +37,7 @@ def words(n=200):
     return out
 
 
-def make(db, tmp_path, meta=None, topics_exc=None, calls=None, topic=None):
+def make(db, tmp_path, meta=None, topics_exc=None, calls=None, topic=None, ws=None):
     calls = calls if calls is not None else []
 
     async def probe(url):
@@ -61,7 +61,7 @@ def make(db, tmp_path, meta=None, topics_exc=None, calls=None, topic=None):
 
     async def transcribe(audio, key, http, work):
         calls.append("transcribe")
-        return Transcript([{"start": 0, "end": 120, "text": "x"}], "pt", words())
+        return Transcript([{"start": 0, "end": 120, "text": "x"}], "pt", ws or words())
 
     async def rms(audio, work):
         return np.full(120, -30.0)
@@ -397,3 +397,34 @@ async def test_cancel_queued_job_and_discard_its_cuts(db, tmp_path):
     assert c.state is State.DISCARDED and c.raw_path is None
     assert db.next_job() is None
     assert "terminou" in r.request_cancel(jid) or "já" in r.request_cancel(jid)
+
+
+def _words_with_gap(*ranges):
+    out = []
+    for a, b in ranges:
+        t, i = a, 0
+        while t < b:
+            out.append({"word": f"w{len(out)}" + ("." if i % 5 == 4 else ""),
+                        "start": t, "end": t + 0.5})
+            t, i = t + 0.6, i + 1
+    return out
+
+
+async def test_topic_with_speech_gap_at_start_falls_back_to_loose_snap(db, tmp_path):
+    ws = _words_with_gap((0, 25), (36, 120))  # silêncio logo onde o tópico começa
+    r, _, _ = make(db, tmp_path, ws=ws, topic=Topic(peak=40.0, start=30.0, end=50.0, why="boa"))
+    jid = r.enqueue("https://youtu.be/x", "", None, None)
+    await r.process(db.get_job(jid))
+    [c] = db.job_candidates(jid)
+    assert c.start_s < 30.0 and c.end_s > 45.0
+
+
+async def test_topic_dropped_when_both_snaps_fail_is_logged(db, tmp_path, caplog):
+    import logging
+    ws = _words_with_gap((0, 3))  # quase sem fala: nenhuma borda possível
+    r, _, _ = make(db, tmp_path, ws=ws, topic=Topic(peak=40.0, start=30.0, end=50.0, why="boa"))
+    jid = r.enqueue("https://youtu.be/x", "", None, None)
+    with caplog.at_level(logging.INFO, logger="liveclips.ondemand.jobs"):
+        await r.process(db.get_job(jid))
+    assert db.job_candidates(jid) == []
+    assert any("descartado no snap" in rec.getMessage() for rec in caplog.records)
