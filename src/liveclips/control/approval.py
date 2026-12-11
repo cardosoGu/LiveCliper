@@ -59,7 +59,8 @@ class ApprovalDesk:
                  expose: Callable[[str], Awaitable[str]],
                  platform_names: list[str], upload_limit_mb: float = 10.0,
                  now_fn: Callable = utcnow,
-                 retry: Callable[[Candidate, str], Awaitable[str]] | None = None):
+                 retry: Callable[[Candidate, str], Awaitable[str]] | None = None,
+                 on_job_ready: Callable[[int, int], Awaitable[None]] | None = None):
         self.db = db
         self.runtime = runtime
         self.transport = transport
@@ -70,12 +71,16 @@ class ApprovalDesk:
         self.limit_bytes = int(upload_limit_mb * 1024 * 1024)
         self.now_fn = now_fn
         self.retry = retry
+        self.on_job_ready = on_job_ready
         self._retrying: set[tuple[int, str]] = set()
 
     # --- cards ------------------------------------------------------------
     async def tick(self) -> int:
         posted = 0
+        jobs: set[int] = set()
         for c in self.db.awaiting_cards(posted=False, limit=100):
+            if c.job_id is not None:
+                jobs.add(c.job_id)
             try:
                 if c.series_id:
                     posted += await self._post_series(c)
@@ -83,7 +88,27 @@ class ApprovalDesk:
                     posted += 1
             except Exception as e:  # um card quebrado não trava a fila inteira
                 log.warning("card do clipe %s falhou: %s", c.id, e)
+        for job_id in sorted(jobs):
+            await self._announce_job_ready(job_id)
         return posted
+
+    async def _announce_job_ready(self, job_id: int) -> None:
+        """Avisa uma vez, quando todo corte promovido do job já tem card."""
+        if self.on_job_ready is None or self.db.kv_get(f"job_ready:{job_id}"):
+            return
+        try:
+            cands = self.db.job_candidates(job_id)
+            carded = [c for c in cands if c.approval_message_id is not None]
+            if any(c.state is State.AWAITING_APPROVAL and c.approval_message_id is None
+                   for c in cands):
+                return
+            n = len({c.series_id or c.id for c in carded})
+            if n == 0:
+                return
+            self.db.kv_set(f"job_ready:{job_id}", "1")
+            await self.on_job_ready(job_id, n)
+        except Exception as e:
+            log.warning("aviso de cards do job %s não enviado: %s", job_id, e)
 
     async def _post(self, c: Candidate) -> bool:
         verdict = Verdict.model_validate_json(c.ai_json)

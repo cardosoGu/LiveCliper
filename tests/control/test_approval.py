@@ -411,3 +411,73 @@ async def test_discard_with_reason_is_saved_for_the_ai(db, tmp_path):
     assert db.get(c.id).reason == "descartado no Discord: sem desfecho"
     (row,) = db.recent_feedback("descartado", 10)
     assert row["note"] == "sem desfecho" and row["ai_score"] == 7.5
+
+
+async def test_job_ready_is_announced_once_when_the_last_card_is_posted(db, tmp_path):
+    desk, t, _ = make_desk(db, tmp_path)
+    ready = []
+
+    async def on_ready(job_id, n):
+        ready.append((job_id, n))
+
+    desk.on_job_ready = on_ready
+    jid = db.create_job("u", "", None, None)
+    awaiting(db, clip_id="a", job_id=jid)
+    awaiting(db, clip_id="b", job_id=jid)
+    await desk.tick()
+    assert ready == [(jid, 2)]
+    await desk.tick()
+    assert ready == [(jid, 2)]  # nunca duas vezes
+
+
+async def test_job_ready_waits_while_a_promoted_cut_has_no_card(db, tmp_path):
+    desk, t, _ = make_desk(db, tmp_path, render_ok=True)
+    ready = []
+
+    async def on_ready(job_id, n):
+        ready.append((job_id, n))
+
+    desk.on_job_ready = on_ready
+    jid = db.create_job("u", "", None, None)
+    awaiting(db, clip_id="a", job_id=jid)
+    awaiting(db, clip_id="b", job_id=jid)
+    original = desk.render
+    calls = []
+
+    async def render_once(c, verdict):
+        calls.append(c.id)
+        if len(calls) == 2:
+            raise RuntimeError("render quebrou")
+        return await original(c, verdict)
+
+    desk.render = render_once
+    await desk.tick()
+    assert ready == []  # o segundo ainda não tem card
+    desk.render = original
+    await desk.tick()
+    assert ready == [(jid, 2)]
+
+
+async def test_clip_without_a_job_never_announces(db, tmp_path):
+    desk, t, _ = make_desk(db, tmp_path)
+    ready = []
+
+    async def on_ready(job_id, n):
+        ready.append(job_id)
+
+    desk.on_job_ready = on_ready
+    awaiting(db, clip_id="solo")
+    await desk.tick()
+    assert ready == []
+
+
+async def test_job_ready_failure_does_not_break_the_tick(db, tmp_path):
+    desk, t, _ = make_desk(db, tmp_path)
+
+    async def boom(job_id, n):
+        raise RuntimeError("Discord fora")
+
+    desk.on_job_ready = boom
+    jid = db.create_job("u", "", None, None)
+    awaiting(db, clip_id="a", job_id=jid)
+    assert await desk.tick() == 1

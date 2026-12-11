@@ -106,6 +106,13 @@ async def amain() -> None:
                             [p.name for p in publishers], cfg.discord_upload_limit_mb,
                             retry=scheduler.publish_to)
         scheduler.on_status = desk.on_status
+
+        async def job_ready(job_id: int, n: int) -> None:
+            await monitor.notice("ok", f"✅ Job #{job_id}: {n} corte(s) no #aprovação",
+                                 "Todos os cortes promovidos já estão para revisar.",
+                                 channel="jobs")
+
+        desk.on_job_ready = job_ready
         if bot is not None:
             bot.attach_desk(desk)
 
