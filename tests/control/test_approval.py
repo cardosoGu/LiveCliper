@@ -759,3 +759,101 @@ async def test_discard_ignores_schedule(db, tmp_path):
     await desk.tick()
     await desk.handle("discard", c.id, schedule=datetime(2026, 12, 12, 21, 0, tzinfo=timezone.utc))
     assert db.get(c.id).publish_at is None
+
+
+async def test_approve_race_with_scheduler_snapshot_keeps_record_id(db, tmp_path):
+    """O tick do scheduler durante o post do registro não pode apagar o id do registro."""
+    import asyncio
+    desk, t, _ = make_desk(db, tmp_path)
+    c = awaiting(db)
+    await desk.tick()
+    snaps = []
+    orig = t.post_record
+
+    async def slow_post(*a, **k):
+        snaps.append(db.by_state(State.APPROVED))  # o scheduler só enxerga APPROVED
+        await asyncio.sleep(0)
+        return await orig(*a, **k)
+
+    t.post_record = slow_post
+    await desk.handle("approve", c.id)
+    assert snaps == [[]]  # durante o post o clipe ainda aguarda aprovação
+    got = db.get(c.id)
+    assert got.state is State.APPROVED
+    assert got.record_message_id == 2001 and got.approval_message_id is None
+    got.state = State.PUBLISHED  # _on_success do scheduler, depois
+    db.update(got)
+    assert db.get(c.id).record_message_id == 2001
+
+
+async def test_double_approve_click_during_post_is_refused(db, tmp_path):
+    import asyncio
+    desk, t, _ = make_desk(db, tmp_path)
+    c = awaiting(db)
+    await desk.tick()
+    orig = t.post_record
+    second = []
+
+    async def slow_post(*a, **k):
+        second.append(await desk.handle("approve", c.id))
+        await asyncio.sleep(0)
+        return await orig(*a, **k)
+
+    t.post_record = slow_post
+    await desk.handle("approve", c.id)
+    assert "já foi decidido" in second[0] and len(t.records) == 1
+
+
+async def test_failed_record_post_still_changes_state_and_keeps_card(db, tmp_path):
+    desk, t, _ = make_desk(db, tmp_path)
+    c = awaiting(db)
+    await desk.tick()
+
+    async def boom(*a, **k):
+        raise RuntimeError("discord fora")
+
+    t.post_record = boom
+    await desk.handle("approve", c.id)
+    got = db.get(c.id)
+    assert got.state is State.APPROVED and got.approval_message_id == 1001
+    assert got.record_message_id is None and t.deleted == []
+
+
+async def test_discard_saves_state_and_record_id_in_one_go(db, tmp_path):
+    desk, t, _ = make_desk(db, tmp_path)
+    c = awaiting(db)
+    await desk.tick()
+    await desk.handle("discard", c.id)
+    got = db.get(c.id)
+    assert got.state is State.DISCARDED and got.record_message_id == 2001
+    assert got.approval_message_id is None and t.deleted == [1001]
+
+
+async def test_scheduled_line_only_while_publish_at_is_in_the_future(db, tmp_path):
+    from datetime import datetime, timezone
+    desk, t, _ = make_desk(db, tmp_path)
+    c = awaiting(db)
+    await desk.tick()
+    await desk.handle("approve", c.id)
+    got = db.get(c.id)
+    got.state = State.PUBLISHED
+    got.publish_at = datetime(2026, 12, 12, 21, 0, tzinfo=timezone.utc)
+    db.update(got)
+    # publicado DEPOIS do horário: o YouTube publicou na hora, sem 🕒
+    db.record_publication(c.id, "youtube", "yid", "https://youtube.com/shorts/yid",
+                          datetime(2026, 12, 12, 22, 0, tzinfo=timezone.utc))
+    await desk.on_status(got)
+    text = str(t.record_edits[-1][2].fields)
+    assert "🕒" not in text and "✅ https://youtube.com/shorts/yid" in text
+
+
+async def test_no_agendado_when_youtube_cannot_schedule(db, tmp_path):
+    from datetime import datetime, timezone
+    desk, t, _ = make_desk(db, tmp_path)
+    desk.youtube_schedules = False
+    c = awaiting(db)
+    await desk.tick()
+    at = datetime(2026, 12, 12, 21, 0, tzinfo=timezone.utc)
+    msg = await desk.handle("approve", c.id, schedule=at)
+    assert "agendado" not in msg and "agendado" not in str(t.records[0][1].fields)
+    assert "agendado" not in desk.status_line(db.get(c.id))

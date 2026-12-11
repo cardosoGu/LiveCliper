@@ -475,3 +475,15 @@ async def test_warns_when_youtube_ignores_a_future_schedule(db, tmp_path, caplog
     with caplog.at_level("WARNING"):
         await s.tick()
     assert any("agendamento" in r.message for r in caplog.records)
+
+
+async def test_unscheduled_youtube_post_is_noted_in_the_failures(db, tmp_path):
+    from liveclips.publishing.scheduler import UNSCHEDULED_NOTE
+    yt = Pub("youtube")
+    s, c, n, now = setup(db, tmp_path, [yt])
+    c.publish_at = now + timedelta(days=1)
+    db.update(c)
+    await s.tick()
+    got = db.get(c.id)
+    assert got.state is State.PUBLISHED and got.reason == UNSCHEDULED_NOTE
+    assert "publicou na hora" in UNSCHEDULED_NOTE

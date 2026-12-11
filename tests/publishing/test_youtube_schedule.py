@@ -48,3 +48,19 @@ async def test_past_publish_at_is_ignored(monkeypatch, tmp_path):
     res = await pub.publish(PublishJob(tmp_path / "v.mp4", "", "leg", "T", publish_at=at))
     assert "publishAt" not in videos.body["status"]
     assert res.scheduled_at is None
+
+
+async def test_publish_at_inside_the_two_minute_margin_is_ignored(monkeypatch, tmp_path):
+    pub, videos = make(monkeypatch)
+    at = datetime.now(timezone.utc) + timedelta(seconds=90)
+    res = await pub.publish(PublishJob(tmp_path / "v.mp4", "", "leg", "T", publish_at=at))
+    assert "publishAt" not in videos.body["status"] and res.scheduled_at is None
+
+
+async def test_non_public_mode_never_schedules(monkeypatch, tmp_path):
+    pub, videos = make(monkeypatch)
+    pub.privacy = "unlisted"
+    at = datetime.now(timezone.utc) + timedelta(hours=2)
+    res = await pub.publish(PublishJob(tmp_path / "v.mp4", "", "leg", "T", publish_at=at))
+    assert videos.body["status"]["privacyStatus"] == "unlisted"
+    assert "publishAt" not in videos.body["status"] and res.scheduled_at is None

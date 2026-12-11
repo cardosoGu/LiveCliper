@@ -117,7 +117,9 @@ async def amain() -> None:
         desk = ApprovalDesk(db, runtime, approval_transport, scheduler.ensure_rendered,
                             make_preview, media_server.expose,
                             [p.name for p in publishers], cfg.discord_upload_limit_mb,
-                            retry=scheduler.publish_to)
+                            retry=scheduler.publish_to,
+                            youtube_schedules=(cfg.yt_mode == "public"
+                                               and "youtube" in [p.name for p in publishers]))
         scheduler.on_status = desk.on_status
 
         async def job_ready(job_id: int, n: int) -> None:

@@ -31,6 +31,7 @@ class Notifier(Protocol):
 RETRY_BASE_MIN = 5
 RETRY_MAX_MIN = 60
 MAX_ATTEMPTS_PER_CLIP = 3
+UNSCHEDULED_NOTE = "o YouTube publicou na hora (o horário agendado já tinha passado)"
 SERIES_GAP_S = 120  # pausa entre as partes de uma série, da última para a primeira
 
 
@@ -147,7 +148,8 @@ class Scheduler:
                 continue
             try:
                 r = await p.publish(job)
-                self._check_scheduled(c, job, r, now)
+                if self._check_scheduled(c, job, r, now):
+                    errors.append(UNSCHEDULED_NOTE)
                 self.db.record_publication(c.id, r.platform, r.post_id, r.url, now)
                 results.append(r)
             except Exception as e:
@@ -162,12 +164,14 @@ class Scheduler:
         return bool(results)
 
     @staticmethod
-    def _check_scheduled(c: Candidate, job: PublishJob, r, now: datetime) -> None:
-        """Avisa no log quando o YouTube não confirmou o agendamento pedido."""
+    def _check_scheduled(c: Candidate, job: PublishJob, r, now: datetime) -> bool:
+        """True (e aviso no log) quando o YouTube não agendou o horário pedido."""
         if (r.platform == "youtube" and job.publish_at is not None
-                and job.publish_at > now and r.scheduled_at is None):
+                and r.scheduled_at is None):
             log.warning("clipe %s: o YouTube não confirmou o agendamento para %s",
                         c.id, job.publish_at.isoformat())
+            return True
+        return False
 
     @staticmethod
     def _caption(c: Candidate, verdict: Verdict) -> str:
@@ -196,7 +200,7 @@ class Scheduler:
                              if c.series_id else verdict.title,
                              publish_at=c.publish_at)
             r = await pub.publish(job)
-            self._check_scheduled(c, job, r, now)
+            unscheduled = self._check_scheduled(c, job, r, now)
         except Exception as e:
             others = [e2 for e2 in (c.reason or "").split("; ")
                       if e2 and not e2.startswith(f"{platform}:")]
@@ -206,7 +210,9 @@ class Scheduler:
             return f"❌ {platform}: {e}"[:500]
         self.db.record_publication(c.id, r.platform, r.post_id, r.url, now)
         rest = [e2 for e2 in (c.reason or "").split("; ")
-                if e2 and not e2.startswith(f"{platform}:")]
+                if e2 and not e2.startswith(f"{platform}:") and e2 != UNSCHEDULED_NOTE]
+        if unscheduled:
+            rest.append(UNSCHEDULED_NOTE)
         c.reason = "; ".join(rest) or None
         self.db.update(c)
         await self._notify_status(c)

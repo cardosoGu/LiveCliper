@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from .base import PostResult, PublishJob
 
+MIN_AHEAD = timedelta(minutes=2)  # o YouTube rejeita/ignora publishAt muito próximo
 SCOPES = ["https://www.googleapis.com/auth/youtube"]
 
 
@@ -31,7 +32,10 @@ class YouTubePublisher:
 
     async def publish(self, job: PublishJob) -> PostResult:
         scheduled: datetime | None = None
-        if job.publish_at is not None and job.publish_at > datetime.now(timezone.utc):
+        # agendar exige privado + publishAt; só faz sentido no modo public (nos outros, a
+        # privacidade configurada é a que vale e o scheduler avisa que não agendou)
+        if (self.privacy == "public" and job.publish_at is not None
+                and job.publish_at > datetime.now(timezone.utc) + MIN_AHEAD):
             scheduled = job.publish_at.astimezone(timezone.utc)
 
         def call() -> str:
