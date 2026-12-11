@@ -40,6 +40,14 @@ class ApprovalTransport(Protocol):
     async def edit(self, message_id: int, candidate_id: int, text: str,
                    buttons: bool, retry: tuple[str, ...] = ()) -> None: ...
 
+    async def delete_card(self, message_id: int) -> None: ...
+
+    async def post_record(self, channel: str, embed, candidate_id: int,
+                          retry: tuple[str, ...] = (), delete_button: bool = False) -> int: ...
+
+    async def edit_record(self, channel: str, message_id: int, embed, candidate_id: int,
+                          retry: tuple[str, ...] = (), delete_button: bool = False) -> None: ...
+
 
 class LogApprovalTransport:
     """Sem Discord configurado: os cards só aparecem no log."""
@@ -50,6 +58,17 @@ class LogApprovalTransport:
 
     async def edit(self, message_id, candidate_id, text, buttons, retry=()):
         log.info("[aprovação #%s] %s", candidate_id, text)
+
+    async def delete_card(self, message_id):
+        log.info("[aprovação] card %s removido", message_id)
+
+    async def post_record(self, channel, embed, candidate_id, retry=(), delete_button=False):
+        log.info("[#%s #%s] %s", channel, candidate_id, embed.title)
+        return 0
+
+    async def edit_record(self, channel, message_id, embed, candidate_id, retry=(),
+                          delete_button=False):
+        log.info("[#%s #%s] %s", channel, candidate_id, embed.title)
 
 
 class ApprovalDesk:

@@ -16,7 +16,7 @@ from .approval import ApprovalDesk, approval_custom_id, parse_custom_id
 from .channels import ensure_channels
 from .embeds import EmbedData, thread_status
 from .job_log import RESERVE_JOB_PREFIX
-from .monitor import Monitor
+from .monitor import EMBED_TIMEOUT, Monitor
 from .panel import PLATFORM_LABEL as PANEL_LABEL, SCORE_OPTIONS, TOP_OPTIONS, Panel, PanelState
 from .streamers import StreamerDesk
 
@@ -722,3 +722,48 @@ class DiscordApprovalTransport:
         else:
             view = None
         await msg.edit(content=text[:2000], view=view)
+
+    @staticmethod
+    def _record_view(candidate_id: int, retry, delete_button: bool):
+        buttons = [(f"🔁 {PANEL_LABEL.get(n, n)}", approval_custom_id(f"retry-{n}", candidate_id))
+                   for n in retry]
+        if delete_button:
+            buttons.append(("🗑️ Apagar post", f"del:{candidate_id}"))
+        return buttons_view(buttons)
+
+    async def delete_card(self, message_id):
+        try:
+            async def _do():
+                channel = await self.bot.approval_channel()
+                msg = await channel.fetch_message(message_id)
+                await msg.delete()
+            await asyncio.wait_for(_do(), EMBED_TIMEOUT)
+        except discord.NotFound:
+            pass
+        except Exception as e:
+            log.warning("card %s não apagado: %s", message_id, e)
+
+    async def post_record(self, channel, embed, candidate_id, retry=(), delete_button=False):
+        try:
+            async def _do():
+                target = await self.bot._channel_named(channel)
+                msg = await target.send(
+                    embed=to_discord_embed(embed),
+                    view=self._record_view(candidate_id, retry, delete_button))
+                return msg.id
+            return await asyncio.wait_for(_do(), EMBED_TIMEOUT)
+        except Exception as e:
+            log.warning("registro #%s não postado em %s: %s", candidate_id, channel, e)
+            return 0
+
+    async def edit_record(self, channel, message_id, embed, candidate_id, retry=(),
+                          delete_button=False):
+        try:
+            async def _do():
+                target = await self.bot._channel_named(channel)
+                msg = await target.fetch_message(message_id)
+                await msg.edit(content=None, embed=to_discord_embed(embed),
+                               view=self._record_view(candidate_id, retry, delete_button))
+            await asyncio.wait_for(_do(), EMBED_TIMEOUT)
+        except Exception as e:
+            log.warning("registro #%s não editado em %s: %s", candidate_id, channel, e)
