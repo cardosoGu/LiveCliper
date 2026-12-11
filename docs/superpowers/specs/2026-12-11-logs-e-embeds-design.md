@@ -31,6 +31,7 @@ Além disso, os canais estão poluídos: o `#aprovação` mistura clipes a revis
 | C3 | O card aprovado sai do `#para-aprovar` e vira um registro em embed no `#aprovados`, atualizado ao publicar. O registro não tem vídeo. |
 | C4 | O clipe reprovado vai para o `#reprovados` com o motivo digitado pelo admin. Cortes descartados pela IA não vão para lá; a contagem deles fica no cartão do job. |
 | C5 | A thread do job vive enquanto o job roda (andamento e botão cancelar). Ao terminar, falhar ou ser cancelado, a thread é apagada e o cartão do `#jobs` guarda o resultado, inclusive o erro. O botão "Entendi (apagar thread)" deixa de existir. O botão "📦 Ver reserva" passa para o cartão do job. |
+| S1 | Agendamento só no YouTube (etapa 3). Ao aprovar, o admin pode informar um horário; o vídeo sobe como agendado (`publishAt`) e o YouTube publica sozinho. Instagram segue na hora. TikTok não agenda: o envio vai para a caixa de entrada do app e a postagem é do admin. |
 | E | Duas etapas. Etapa 1: logs, embeds, canais `#jobs` e `#alertas`, ciclo de vida da thread. Etapa 2: lista declarativa de canais com seções, `#para-aprovar` e o fluxo `#aprovados` / `#reprovados`. |
 
 ## Estrutura final do servidor
@@ -106,6 +107,15 @@ O texto do painel vira um embed com campos fixos: publicação (ativa ou pausada
 - **Reprovar:** o card é apagado e nasce um registro embed no `#reprovados` com título, nota, o motivo do admin e o link de origem.
 - O registro não tem vídeo. O arquivo continua nas regras de limpeza que já existem.
 - O id da mensagem do registro fica em `candidates.record_message_id`, ao lado de `approval_message_id`.
+
+## Comportamento (etapa 3): agendar no YouTube (S1)
+
+- O botão ✅ Aprovar abre um formulário com um campo opcional de horário, no fuso de São Paulo. Aceita `21:30`, `hoje 21:30`, `amanhã 18:00`, `12/12 18:00` e `12/12/2026 18:00`. Vazio publica na hora, como hoje.
+- `21:30` sem dia vale para hoje; se já passou, para amanhã. O horário precisa estar a pelo menos 5 minutos no futuro; senão o formulário explica o erro e nada muda.
+- O horário fica em `candidates.publish_at` (UTC). O envio acontece na aprovação, como hoje; só o YouTube recebe `publishAt` (vídeo privado até o horário). Instagram e TikTok ignoram o horário.
+- O registro no `#aprovados` mostra "🕒 agendado para 12/12 18:00" no lugar do "na fila" e, depois do envio, "YouTube 🕒 agendado para 12/12 18:00 + link". Ele não vira "publicado" sozinho no horário.
+- Série: todas as partes levam o mesmo horário.
+- Risco a verificar com um vídeo real: projetos não auditados do YouTube sobem travados como privados e o `publishAt` pode não liberar o vídeo.
 
 ## Arquitetura
 
