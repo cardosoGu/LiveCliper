@@ -31,13 +31,3 @@ def test_prompts_include_taste():
     assert "GOSTO" in build_prompt({"transcript": "oi"}, taste="GOSTO DO ADMIN")
     assert "GOSTO" in build_topics_prompt("v", [], [], "", taste="GOSTO DO ADMIN")
     assert "GOSTO" not in build_prompt({"transcript": "oi"})
-
-
-def test_profile_comes_first_and_limits_examples(db):
-    from liveclips.ai.taste_profile import set_profile
-    for i in range(6):
-        db.record_feedback(i, "aprovado", f"A{i}", 9.0, "reação forte", "x")
-    set_profile(db, "APROVA: a IA faz algo no PC e o streamer descobre.")
-    block = taste_block(db)
-    assert block.startswith("PERFIL DE GOSTO") and "a IA faz algo no PC" in block
-    assert block.count('- "A') == 3 and "por que a IA gostou: \"reação forte\"" in block

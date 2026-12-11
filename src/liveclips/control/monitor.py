@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Callable, Protocol
 
 from ..core.config import Settings
-from ..ai.taste_profile import get_profile, set_profile
 from ..core.db import DB
 from ..core.credits import credit_text
 from ..core.models import State
@@ -18,8 +17,7 @@ from .runtime import PLATFORMS, RuntimeSettings
 
 log = logging.getLogger(__name__)
 
-HELP = ("Comandos: /pause · /resume · /status · /min_score N · /plataforma nome on|off"
-        " · /gosto · /gosto_editar texto")
+HELP = "Comandos: /pause · /resume · /status · /min_score N · /plataforma nome on|off"
 OUTBOX_MAX = 200
 
 
@@ -155,19 +153,6 @@ class Monitor:
             on = state.strip() == "on"
             self.runtime.set_platform(plat, on)
             return f"{'🟢' if on else '⚪'} {plat} {'ligado' if on else 'desligado'}."
-        if name == "gosto":
-            profile = get_profile(self.db)
-            ok, bad = self.db.feedback_counts()
-            if not profile:
-                return (f"🧠 Ainda sem perfil de gosto ({ok} aprovados, {bad} descartados). "
-                        "Ele aparece com 3 aprovações e se atualiza a cada 3 decisões.")
-            return (f"🧠 Perfil de gosto ({ok} aprovados, {bad} descartados):\n{profile}\n"
-                    "Para corrigir: /gosto_editar texto")
-        if name == "gosto_editar":
-            if not arg:
-                return "Uso: /gosto_editar texto do perfil (ele substitui o atual)"
-            set_profile(self.db, arg)
-            return "🧠 Perfil de gosto atualizado. As próximas decisões partem dele."
         return HELP
 
     async def handle_action(self, custom_id: str) -> str:

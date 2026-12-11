@@ -467,16 +467,6 @@ class DiscordBot:
         async def plataforma(interaction: discord.Interaction, nome: str, estado: str):
             await reply(interaction, "plataforma", f"{nome} {estado}")
 
-        @self.tree.command(name="gosto", description="Mostra o perfil de gosto aprendido")
-        async def gosto(interaction: discord.Interaction):
-            await reply(interaction, "gosto")
-
-        @self.tree.command(name="gosto_editar",
-                           description="Substitui o perfil de gosto pelo seu texto")
-        @app_commands.describe(texto="APROVA: ... DESCARTA: ...")
-        async def gosto_editar(interaction: discord.Interaction, texto: str):
-            await reply(interaction, "gosto_editar", texto)
-
     async def run(self) -> None:
         if self.client.is_closed():  # o supervisor reiniciou depois de uma queda
             self._build_client()
