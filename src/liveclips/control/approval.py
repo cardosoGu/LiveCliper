@@ -372,17 +372,33 @@ class ApprovalDesk:
         except Exception as e:
             log.warning("registro do clipe %s não postado: %s", first.id, e)
 
+    async def _edit_record(self, c: Candidate) -> None:
+        """O registro da série agrega todas as partes: linhas, falhas e 🔁 por parte."""
+        parts = (self.db.series_parts(c.series_id) if c.series_id else []) or [c]
+        multi = len(parts) > 1
+        lines: list[str] = []
+        failures: list[str] = []
+        retry: list = []
+        for p in parts:
+            tag = f"Parte {p.part}: " if multi else ""
+            if p.state is State.PUBLISHED:
+                lines += [tag + ln for ln in self._publication_lines(p)]
+            if (f := self._failures(p)):
+                failures.append(tag + f)
+            for name in self.failed_platforms(p):
+                retry.append((p.id, name, p.part) if multi else name)
+        first = parts[0]
+        verdict = Verdict.model_validate_json(first.ai_json)
+        embed = approved_record(first, verdict, lines, self._origin(first), "; ".join(failures))
+        await self.transport.edit_record("aprovados", c.record_message_id, embed, first.id,
+                                         tuple(retry[:24]), delete_button=bool(lines))
+
     async def on_status(self, c: Candidate) -> None:
         c = self.db.get(c.id) or c
         if c.record_message_id:
-            if c.series_id and c.part not in (None, 1):
-                return  # a série tem um registro só, editado pela Parte 1
-            verdict = Verdict.model_validate_json(c.ai_json)
-            lines = self._publication_lines(c) if c.state is State.PUBLISHED else []
-            embed = approved_record(c, verdict, lines, self._origin(c), self._failures(c))
-            await self.transport.edit_record("aprovados", c.record_message_id, embed, c.id,
-                                             tuple(self.failed_platforms(c)),
-                                             delete_button=bool(lines))
+            if c.state is State.DISCARDED:
+                return
+            await self._edit_record(c)
             return
         if not c.approval_message_id:
             return

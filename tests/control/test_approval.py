@@ -624,14 +624,90 @@ async def test_old_card_without_record_is_still_edited_in_place(db, tmp_path):
     assert t.edits and not t.record_edits
 
 
-async def test_series_record_edited_once_from_part_one_only(db, tmp_path):
+async def _approved_series(db, tmp_path):
     desk, t, _ = make_desk(db, tmp_path)
     p1, p2 = series(db)
     await desk.tick()
     await desk.handle("approve", p1.id)
-    for p in (p1, p2):
-        g = db.get(p.id)
-        g.state = State.PUBLISHED
+    return desk, t, p1, p2
+
+
+def _publish(db, p, url=None, reason=None, platform="instagram"):
+    g = db.get(p.id)
+    g.state, g.reason = State.PUBLISHED, reason
+    db.update(g)
+    if url:
+        db.record_publication(p.id, platform, f"m{p.id}", url, g.created_at)
+    return g
+
+
+async def test_series_record_lists_every_part(db, tmp_path):
+    desk, t, p1, p2 = await _approved_series(db, tmp_path)
+    await desk.on_status(_publish(db, p1, "https://ig/1"))
+    await desk.on_status(_publish(db, p2, "https://ig/2"))
+    _, _, embed, cid, retry, delete = t.record_edits[-1]
+    fields = str(embed.fields)
+    assert "Parte 1: Reels ✅ https://ig/1" in fields and "Parte 2: Reels ✅ https://ig/2" in fields
+    assert cid == p1.id and retry == () and delete is True
+
+
+async def test_series_part_two_failure_shows_on_record_with_its_retry(db, tmp_path):
+    desk, t, p1, p2 = await _approved_series(db, tmp_path)
+    await desk.on_status(_publish(db, p1, "https://ig/1"))
+    await desk.on_status(_publish(db, p2, reason="instagram: token vencido"))
+    _, _, embed, cid, retry, _ = t.record_edits[-1]
+    assert "Parte 2: Reels: token vencido" in str(embed.fields)
+    assert retry == ((p2.id, "instagram", 2),)
+    assert embed.color == approved_record_color_failed()
+
+
+def approved_record_color_failed():
+    from liveclips.control.embeds import YELLOW
+    return YELLOW
+
+
+async def test_retry_from_the_record_updates_it(db, tmp_path):
+    desk, t, _ = make_desk(db, tmp_path)
+    c = awaiting(db)
+    await desk.tick()
+    await desk.handle("approve", c.id)
+
+    async def retry(cand, platform):
+        g = db.get(cand.id)
+        g.reason = None
         db.update(g)
+        db.record_publication(cand.id, platform, "m2", "https://ig/ok", g.created_at)
         await desk.on_status(g)
-    assert len(t.record_edits) == 1
+        return "🔁 reenviado"
+
+    desk.retry = retry
+    await desk.on_status(_publish(db, c, reason="instagram: erro"))
+    assert t.record_edits[-1][4] == ("instagram",)
+    assert await desk.handle("retry-instagram", c.id) == "🔁 reenviado"
+    _, mid, embed, _, rbtn, delete = t.record_edits[-1]
+    assert mid == 2001 and rbtn == () and delete and "https://ig/ok" in str(embed.fields)
+
+
+async def test_record_shows_last_failure_before_publication(db, tmp_path):
+    desk, t, _ = make_desk(db, tmp_path)
+    c = awaiting(db)
+    await desk.tick()
+    await desk.handle("approve", c.id)
+    g = db.get(c.id)
+    g.reason = "sem vídeo no disco"
+    db.update(g)
+    await desk.on_status(g)
+    embed = t.record_edits[-1][2]
+    assert "sem vídeo no disco" in str(embed.fields) and t.record_edits[-1][4] == ()
+
+
+async def test_discarded_clip_never_edits_the_approved_record(db, tmp_path):
+    desk, t, _ = make_desk(db, tmp_path)
+    c = awaiting(db)
+    await desk.tick()
+    await desk.handle("approve", c.id)
+    g = db.get(c.id)
+    g.state = State.DISCARDED
+    db.update(g)
+    await desk.on_status(g)
+    assert t.record_edits == [] and t.edits == []

@@ -725,8 +725,15 @@ class DiscordApprovalTransport:
 
     @staticmethod
     def _record_view(candidate_id: int, retry, delete_button: bool):
-        buttons = [(f"🔁 {PANEL_LABEL.get(n, n)}", approval_custom_id(f"retry-{n}", candidate_id))
-                   for n in retry]
+        buttons = []
+        for n in retry:  # "plataforma" (clipe único) ou (id da parte, plataforma, nº da parte)
+            if isinstance(n, tuple):
+                pid, name, part = n
+                buttons.append((f"🔁 P{part} {PANEL_LABEL.get(name, name)}",
+                                approval_custom_id(f"retry-{name}", pid)))
+            else:
+                buttons.append((f"🔁 {PANEL_LABEL.get(n, n)}",
+                                approval_custom_id(f"retry-{n}", candidate_id)))
         if delete_button:
             buttons.append(("🗑️ Apagar post", f"del:{candidate_id}"))
         return buttons_view(buttons)
