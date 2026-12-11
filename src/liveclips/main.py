@@ -80,6 +80,18 @@ async def amain() -> None:
         if bot is not None:
             bot.attach(monitor)
 
+        from .ai import gemini as gemini_mod
+
+        loop = asyncio.get_running_loop()
+
+        def key_quota(n: int) -> None:  # chamado da thread do Gemini
+            asyncio.run_coroutine_threadsafe(
+                monitor.notice("warn", f"🔑 Chave {n} do Gemini sem cota",
+                               f"A chave {n} estourou a cota. Avisei só uma vez hoje; "
+                               "as outras chaves seguem sendo usadas."), loop)
+
+        gemini_mod.set_quota_hook(key_quota)
+
         pipeline = Pipeline(db, cfg, Evaluator(cfg, db), media_dir, runtime=runtime)
         pipeline.notice = monitor.notice
         if bot is not None:

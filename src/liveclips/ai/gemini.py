@@ -6,14 +6,39 @@ import logging
 import time
 from functools import lru_cache
 from pathlib import Path
+from typing import Callable
 
 from ..core.config import Settings
+from ..core.timeutil import local_day, utcnow
 from .prompt import SYSTEM_PROMPT
 from .verdict import Verdict
 
 INLINE_LIMIT = 18 * 1024 * 1024
 FILE_WAIT_S = 300  # tempo máximo esperando a Files API processar o vídeo
 log = logging.getLogger(__name__)
+
+_quota_hook: Callable[[int], None] | None = None
+_quota_warned: dict[int, object] = {}  # nº da chave -> dia local do último aviso
+
+
+def set_quota_hook(fn: Callable[[int], None] | None) -> None:
+    global _quota_hook
+    _quota_hook = fn
+
+
+def note_failure(n: int, err: Exception) -> None:
+    """Chave sem cota: avisa uma vez por chave por dia local. Roda na thread da chamada."""
+    msg = str(err)
+    if "429" not in msg and "RESOURCE_EXHAUSTED" not in msg:
+        return
+    today = local_day(utcnow())
+    if _quota_warned.get(n) == today or _quota_hook is None:
+        return
+    _quota_warned[n] = today
+    try:
+        _quota_hook(n)
+    except Exception as e:
+        log.warning("aviso de cota da chave %d não enviado: %s", n, e)
 
 
 @lru_cache(maxsize=None)  # uma entrada por chave configurada
@@ -62,6 +87,7 @@ async def gemini_evaluate(cfg: Settings, video_path: Path, prompt: str) -> str:
                     return resp.text
                 except Exception as e:
                     log.warning("Gemini %s (chave %d) falhou: %s", model, n, str(e)[:200])
+                    note_failure(n, e)
                     errors.append(f"{model}/chave{n}: {str(e)[:100]}")
                 finally:
                     if uploaded is not None:  # não deixa o arquivo ocupando a cota da chave
