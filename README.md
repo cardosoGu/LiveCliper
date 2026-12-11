@@ -52,7 +52,7 @@ link no #gerar-clipes ─► baixa o áudio ─► transcreve ─► acha os pic
 5. Depois de publicado, o card mostra os links. Se uma plataforma falhar, aparece **🔁** para
    reenviar só para ela.
 
-A thread termina com ✅ e um resumo ("3 cortes enviados para o #aprovação, 5 descartados pela IA").
+A thread é apagada ao terminar; o resultado ("3 cortes enviados para o #aprovação, 5 descartados pela IA") fica no cartão do job no #jobs.
 Se a IA estiver fora do ar ou o Groq no limite, a thread mostra "⏸️ aguardando…" e o pedido
 continua sozinho depois.
 
@@ -88,7 +88,7 @@ O `.env.example` traz todas as variáveis com comentários. As principais:
 | Variável | Para quê |
 |---|---|
 | `DISCORD_BOT_TOKEN`, `DISCORD_ADMIN_USER_ID` | o bot e quem pode mandar nele |
-| `DISCORD_CHANNEL_ID` | o canal `#logs` (avisos e erros) |
+| `DISCORD_CHANNEL_ID` | o canal `#alertas` (o antigo `#logs`: avisos e erros) |
 | `DISCORD_APPROVAL_CHANNEL_ID`, `DISCORD_PANEL_CHANNEL_ID`, `DISCORD_LINKS_CHANNEL_ID` | os outros canais; vazios = o bot cria |
 | `GEMINI_API_KEY1..3`, `GEMINI_MODEL` | a IA (tenta cada modelo com cada chave) |
 | `GROQ_API_KEY` | transcrição (Whisper) |

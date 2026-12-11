@@ -63,13 +63,38 @@ async def test_next_progress_edits_the_same_card(db):
 
 async def test_progress_is_throttled_and_deduped(db):
     n, mon, clock, jid = make(db)
+    db.update_job(jid, step="topics", state="running")
     await n.progress(db.get_job(jid), "a")
     clock.t = 1
-    await n.progress(db.get_job(jid), "b")  # menos de 3 s depois: pula
+    await n.progress(db.get_job(jid), "b")  # mesma step, menos de 3 s depois: pula
     clock.t = 10
     await n.progress(db.get_job(jid), "b")
     await n.progress(db.get_job(jid), "b")  # mesmo texto: pula
     assert len(mon.edits) == 1
+
+
+async def test_step_change_or_waiting_state_bypasses_the_throttle(db):
+    n, mon, clock, jid = make(db)
+    db.update_job(jid, step="topics", state="running")
+    await n.progress(db.get_job(jid), "a IA está escolhendo os momentos")
+    clock.t = 1
+    db.update_job(jid, step="ai", state="waiting_ai")
+    await n.progress(db.get_job(jid), "⏸️ aguardando a IA")
+    assert len(mon.edits) == 1 and "aguardando" in str(mon.edits[0][2].fields)
+
+
+async def test_card_failure_does_not_block_the_final_notices(db):
+    n, mon, clock, jid = make(db)
+
+    def boom(job_id):
+        raise RuntimeError("banco fora")
+
+    db.get_job = boom
+    await n.finished({"id": jid, "url": "u", "title": "T"}, False, "falhou")
+    assert [x[3] for x in mon.notices] == ["jobs", "alertas"]
+    mon.notices.clear()
+    await n.cancelled({"id": jid, "url": "u", "title": "T"})
+    assert [x[3] for x in mon.notices] == ["jobs"]
 
 
 async def test_edit_failure_posts_a_new_card(db):

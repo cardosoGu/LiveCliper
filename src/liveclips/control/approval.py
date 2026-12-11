@@ -113,7 +113,7 @@ class ApprovalDesk:
     async def _post(self, c: Candidate) -> bool:
         verdict = Verdict.model_validate_json(c.ai_json)
         if not await self.render(c, verdict):
-            return False  # o render marcou o clipe como failed e avisou no #logs
+            return False  # o render marcou o clipe como failed e avisou no #alertas
         video, link = await self._attachment(Path(c.vertical_path))
         no_video = video is None and link is None
         c.approval_message_id = await self.transport.post(
