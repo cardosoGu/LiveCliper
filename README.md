@@ -1,13 +1,13 @@
 # LiveCliper
 
 Corta os melhores momentos de vídeos e lives (YouTube, Twitch e Kick) a partir de um **link colado
-no Discord**, avalia cada corte com IA, entrega tudo pronto num canal de aprovação e publica no
+no Discord**, avalia cada corte com IA, entrega tudo pronto num canal de aprovação (#para-aprovar) e publica no
 Instagram Reels, YouTube Shorts e TikTok **só o que você aprovar**.
 
 ```
 link no #gerar-clipes ─► baixa o áudio ─► transcreve ─► acha os picos ─► IA escolhe os assuntos
         ─► corta em fim de frase ─► baixa só os trechos ─► IA avalia ─► vídeo vertical pronto
-        ─► #aprovação (✅ ⚡ ✏️ ❌) ─► fila ─► Reels / Shorts / TikTok
+        ─► #para-aprovar (✅ ⚡ ✏️ ❌) ─► fila ─► Reels / Shorts / TikTok
 ```
 
 ## O que ele faz
@@ -29,7 +29,7 @@ link no #gerar-clipes ─► baixa o áudio ─► transcreve ─► acha os pic
   legenda, hashtags e onde está a webcam.
 - **Renderiza o vertical** 1080×1920: webcam em cima e jogo embaixo (ou tela cheia sem webcam),
   legenda palavra a palavra e título-gancho animado.
-- **Você decide**: cada corte chega no `#aprovação` com o vídeo e quatro botões. Nada é publicado
+- **Você decide**: cada corte chega no `#para-aprovar` com o vídeo e quatro botões. Nada é publicado
   sem o seu ✅.
 - **Aprende o seu gosto**: cada ✅ e ❌ (com o motivo que você escrever) vira exemplo para a IA,
   tanto na escolha dos assuntos quanto na nota. Com o tempo ela corta e avalia do seu jeito.
@@ -43,7 +43,7 @@ link no #gerar-clipes ─► baixa o áudio ─► transcreve ─► acha os pic
    ```
 2. A mensagem ganha ⏳ e uma thread **"Cortes #N"** mostra o progresso (lendo → baixando áudio →
    transcrevendo → picos → IA escolhendo → recortando → avaliando).
-3. Cada corte que passa da nota mínima aparece no `#aprovação` com o vídeo, o título, a nota, o
+3. Cada corte que passa da nota mínima aparece no `#para-aprovar` com o vídeo, o título, a nota, o
    motivo e a origem `🔗 <título> · <minuto>`.
 4. No card:
    - **✅ Aprovar** — entra na fila e é publicado no próximo ciclo do agendador;
@@ -52,7 +52,7 @@ link no #gerar-clipes ─► baixa o áudio ─► transcreve ─► acha os pic
 5. Depois de publicado, o card mostra os links. Se uma plataforma falhar, aparece **🔁** para
    reenviar só para ela.
 
-A thread termina com ✅ e um resumo ("3 cortes enviados para o #aprovação, 5 descartados pela IA").
+A thread é apagada ao terminar; o resultado ("3 cortes enviados para o #para-aprovar, 5 descartados pela IA") fica no cartão do job no #jobs.
 Se a IA estiver fora do ar ou o Groq no limite, a thread mostra "⏸️ aguardando…" e o pedido
 continua sozinho depois.
 
@@ -75,7 +75,7 @@ baixar o vídeo, sobe junto no `docker-compose.yml`.
 ```bash
 cp .env.example .env        # preencha (veja abaixo)
 docker compose up -d --build
-docker compose logs -f app  # deve aparecer "Discord conectado como ... canais: painel, gerar-clipes, aprovação, logs"
+docker compose logs -f app  # deve aparecer "Discord conectado como ... canais: painel, streamers, gerar-clipes, para-aprovar, aprovados, reprovados, jobs, alertas"
 ```
 
 Os dados ficam em `data/` (banco SQLite, vídeos temporários, cookies). Vídeos com mais de 48 h são
@@ -88,7 +88,7 @@ O `.env.example` traz todas as variáveis com comentários. As principais:
 | Variável | Para quê |
 |---|---|
 | `DISCORD_BOT_TOKEN`, `DISCORD_ADMIN_USER_ID` | o bot e quem pode mandar nele |
-| `DISCORD_CHANNEL_ID` | o canal `#logs` (avisos e erros) |
+| `DISCORD_CHANNEL_ID` | o canal `#alertas` (o antigo `#logs`: avisos e erros) |
 | `DISCORD_APPROVAL_CHANNEL_ID`, `DISCORD_PANEL_CHANNEL_ID`, `DISCORD_LINKS_CHANNEL_ID` | os outros canais; vazios = o bot cria |
 | `GEMINI_API_KEY1..3`, `GEMINI_MODEL` | a IA (tenta cada modelo com cada chave) |
 | `GROQ_API_KEY` | transcrição (Whisper) |
@@ -102,7 +102,7 @@ O `.env.example` traz todas as variáveis com comentários. As principais:
 1. Crie o app e o bot em discord.com/developers e convide-o para o servidor.
 2. Na aba **Bot**, ligue **Message Content Intent** — sem isso o bot não lê o canal de links (ele
    avisa no log e o resto continua funcionando).
-3. Crie os canais (ou deixe o bot criar, com a permissão **Gerenciar canais**) e copie os IDs.
+3. Crie os canais (ou deixe o bot criar, com as permissões **Gerenciar canais** e **Gerenciar threads**) e copie os IDs. O layout final: CONTROLE (#painel, #streamers), CLIPES (#gerar-clipes, #para-aprovar, #aprovados, #reprovados) e REGISTROS (#jobs, #alertas).
 
 ### Vídeos com restrição de idade
 Muita gameplay (GTA, por exemplo) exige login no YouTube. Exporte os cookies de uma conta do
@@ -138,7 +138,7 @@ src/liveclips/
   ai/                  avaliação em vídeo (Gemini), prompt, IA de texto, gosto do admin
   processing/          pipeline de avaliação, ffmpeg (render vertical), legendas, limpeza
   publishing/          agendador, Instagram, TikTok, YouTube, servidor de mídia
-  control/             bot do Discord, #aprovação, #painel, configurações do painel
+  control/             bot do Discord, #para-aprovar, #painel, configurações do painel
 ```
 
 ## Desenvolvimento

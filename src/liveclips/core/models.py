@@ -24,7 +24,7 @@ class State(StrEnum):
     DELETED = "deleted"
     FAILED = "failed"
     TESTED = "tested"  # legado do /testar (removido); mantido para linhas antigas do banco
-    AWAITING_APPROVAL = "awaiting_approval"  # IA aprovou; card no #aprovação
+    AWAITING_APPROVAL = "awaiting_approval"  # IA aprovou; card no #para-aprovar
     APPROVED = "approved"  # admin aprovou; fila de publicação
     DISCARDED = "discarded"  # admin descartou
     RESERVE = "reserve"  # IA aprovou, mas ficou fora dos N melhores do job (reserva)
@@ -56,7 +56,9 @@ class Candidate:
     ai_json: str | None = None
     reason: str | None = None
     updated_at: datetime = field(default_factory=utcnow)
-    approval_message_id: int | None = None  # mensagem do card no #aprovação
+    approval_message_id: int | None = None  # mensagem do card no #para-aprovar
+    record_message_id: int | None = None  # registro no #aprovados/#reprovados
+    publish_at: datetime | None = None  # YouTube: horário agendado (UTC)
     priority: int = 0  # legado (coluna mantida no banco; sem uso)
     job_id: int | None = None  # pedido sob demanda que gerou o corte
     start_s: float | None = None  # posição do corte no vídeo original

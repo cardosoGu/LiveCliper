@@ -33,6 +33,9 @@ class Settings:
     discord_panel_channel_id: int
     discord_links_channel_id: int
     discord_streamers_channel_id: int
+    discord_approved_channel_id: int
+    discord_rejected_channel_id: int
+    discord_jobs_channel_id: int
     # plataformas
     ig_user_id: str
     ig_access_token: str
@@ -54,11 +57,14 @@ class Settings:
     @property
     def discord_channel_ids(self) -> dict[str, int]:
         """Canais informados por ID no .env (os que faltarem o bot cria)."""
-        ids = {"logs": self.discord_channel_id,
-               "aprovação": self.discord_approval_channel_id,
+        ids = {"alertas": self.discord_channel_id,
+               "para-aprovar": self.discord_approval_channel_id,
                "painel": self.discord_panel_channel_id,
                "gerar-clipes": self.discord_links_channel_id,
-               "streamers": self.discord_streamers_channel_id}
+               "streamers": self.discord_streamers_channel_id,
+               "aprovados": self.discord_approved_channel_id,
+               "reprovados": self.discord_rejected_channel_id,
+               "jobs": self.discord_jobs_channel_id}
         return {name: cid for name, cid in ids.items() if cid}
 
 
@@ -111,6 +117,9 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         discord_panel_channel_id=i("DISCORD_PANEL_CHANNEL_ID", 0),
         discord_links_channel_id=i("DISCORD_LINKS_CHANNEL_ID", 0),
         discord_streamers_channel_id=i("DISCORD_STREAMERS_CHANNEL_ID", 0),
+        discord_approved_channel_id=i("DISCORD_APPROVED_CHANNEL_ID", 0),
+        discord_rejected_channel_id=i("DISCORD_REJECTED_CHANNEL_ID", 0),
+        discord_jobs_channel_id=i("DISCORD_JOBS_CHANNEL_ID", 0),
         ig_user_id=s("IG_USER_ID"),
         ig_access_token=s("IG_ACCESS_TOKEN"),
         ig_graph_version=s("IG_GRAPH_VERSION", "v23.0"),

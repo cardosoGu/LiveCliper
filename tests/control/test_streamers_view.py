@@ -1,6 +1,6 @@
 from unittest.mock import AsyncMock, MagicMock
 
-from liveclips.control.channels import CHANNELS
+from liveclips.control.channel_spec import CHANNEL_KEYS
 from liveclips.control.discord_bot import (STREAMER_ADD_ID, STREAMER_PICK_ID,
                                            StreamerModal, build_streamers_view, streamer_actions_view)
 
@@ -27,7 +27,7 @@ def test_actions_view_has_edit_and_remove_for_that_streamer():
 
 
 def test_streamers_channel_is_created_with_the_others():
-    assert "streamers" in CHANNELS
+    assert "streamers" in CHANNEL_KEYS
 
 
 async def test_refresh_failure_after_a_good_save_is_not_reported_as_save_error():

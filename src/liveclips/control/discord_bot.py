@@ -12,10 +12,14 @@ from discord import app_commands
 from ..ai.verdict import Verdict
 from ..core.db import DB
 from ..core.models import State
+from ..core.timeutil import utcnow
 from .approval import ApprovalDesk, approval_custom_id, parse_custom_id
 from .channels import ensure_channels
-from .monitor import Monitor
+from .embeds import EmbedData, thread_status
+from .job_log import RESERVE_JOB_PREFIX
+from .monitor import EMBED_TIMEOUT, Monitor
 from .panel import PLATFORM_LABEL as PANEL_LABEL, SCORE_OPTIONS, TOP_OPTIONS, Panel, PanelState
+from .schedule import HINT as SCHEDULE_HINT, ScheduleError, parse_schedule
 from .streamers import StreamerDesk
 
 log = logging.getLogger(__name__)
@@ -88,19 +92,6 @@ def streamer_actions_view(sid: int) -> discord.ui.View:
 
 DISMISS_THREAD_ID = "job:dismiss"
 CANCEL_JOB_PREFIX = "job:cancel:"
-RESERVE_JOB_PREFIX = "job:reserve:"
-
-
-def finished_view(job_id: int, reserve: int) -> discord.ui.View:
-    view = discord.ui.View(timeout=None)
-    if reserve:
-        view.add_item(discord.ui.Button(label=f"📦 Ver reserva ({reserve})",
-                                        style=discord.ButtonStyle.primary,
-                                        custom_id=f"{RESERVE_JOB_PREFIX}{job_id}"))
-    view.add_item(discord.ui.Button(label="Entendi (apagar thread)",
-                                    style=discord.ButtonStyle.secondary,
-                                    custom_id=DISMISS_THREAD_ID))
-    return view
 
 
 def cancel_view(job_id: int) -> discord.ui.View:
@@ -118,6 +109,26 @@ async def remove_thread(thread) -> None:
         await thread.edit(archived=True)
     except discord.HTTPException as e:
         log.warning("thread não removida: %s", e)
+
+
+def to_discord_embed(d: EmbedData) -> discord.Embed:
+    e = discord.Embed(title=d.title[:256], description=d.description[:4000] or None,
+                      colour=d.color, url=d.url or None)
+    for name, value, inline in d.fields:
+        e.add_field(name=name[:256], value=value[:1024] or "—", inline=inline)
+    if d.footer:
+        e.set_footer(text=d.footer[:2048])
+    return e
+
+
+def buttons_view(buttons: list[tuple[str, str]] | None) -> discord.ui.View | None:
+    if not buttons:
+        return None
+    view = discord.ui.View(timeout=None)
+    for label, custom_id in buttons:
+        view.add_item(discord.ui.Button(label=label, custom_id=custom_id[:100],
+                                        style=discord.ButtonStyle.secondary))
+    return view
 
 
 class DiscordBot:
@@ -239,7 +250,8 @@ class DiscordBot:
             await interaction.followup.send(msg[:2000], ephemeral=True)
 
     async def _panel_message(self, key: str, content: str, view: discord.ui.View,
-                             channel_name: str = "painel") -> None:
+                             channel_name: str = "painel",
+                             embed: EmbedData | None = None) -> None:
         channel = self.channels.get(channel_name)
         if channel is None:
             if channel_name not in self._warned_no_channel:
@@ -251,11 +263,17 @@ class DiscordBot:
         if saved:
             try:
                 msg = await channel.fetch_message(int(saved))
-                await msg.edit(content=content[:2000], view=view)
+                if embed is not None:
+                    await msg.edit(content=None, embed=to_discord_embed(embed), view=view)
+                else:
+                    await msg.edit(content=content[:2000], view=view)
                 return
             except discord.NotFound:
                 pass  # apagaram a mensagem: cria de novo
-        msg = await channel.send(content[:2000], view=view)
+        if embed is not None:
+            msg = await channel.send(embed=to_discord_embed(embed), view=view)
+        else:
+            msg = await channel.send(content[:2000], view=view)
         self.db.kv_set(key, str(msg.id))
 
     async def refresh_panel(self) -> None:
@@ -265,11 +283,11 @@ class DiscordBot:
         async with self._panel_lock:
             s = self.panel.state()
             failed = None
-            for key, content, build in (
-                    ("panel:message_id", s.text, build_panel_view),
-                    ("panel:platforms_message_id", "**Plataformas**", build_platforms_view)):
+            for key, content, build, embed in (
+                    ("panel:message_id", s.text, build_panel_view, s.embed),
+                    ("panel:platforms_message_id", "**Plataformas**", build_platforms_view, None)):
                 try:  # um erro numa mensagem não impede a outra
-                    await self._panel_message(key, content, build(s))
+                    await self._panel_message(key, content, build(s), embed=embed)
                 except asyncio.CancelledError:
                     raise
                 except Exception as e:
@@ -301,21 +319,31 @@ class DiscordBot:
 
     async def approval_channel(self):
         await asyncio.wait_for(self._ready.wait(), timeout=120)
-        return self.channels.get("aprovação") or self._channel
+        return self.channels.get("para-aprovar") or self._channel
 
     async def send(self, text: str, buttons: list[tuple[str, str]] | None = None) -> None:
         channel = await self._get_channel()
-        view = None
-        if buttons:
-            view = discord.ui.View(timeout=None)
-            for label, custom_id in buttons:
-                view.add_item(discord.ui.Button(label=label, custom_id=custom_id[:100],
-                                                style=discord.ButtonStyle.secondary))
-        await channel.send(text[:2000], view=view)
+        await channel.send(text[:2000], view=buttons_view(buttons))
 
     async def send_file(self, path: Path, text: str) -> None:
         channel = await self._get_channel()
         await channel.send(text[:2000], file=discord.File(str(path)))
+
+    async def _channel_named(self, name: str):
+        await asyncio.wait_for(self._ready.wait(), timeout=120)
+        return self.channels.get(name) or self._channel
+
+    async def send_embed(self, embed: EmbedData, channel: str = "alertas",
+                         buttons: list[tuple[str, str]] | None = None) -> int | None:
+        target = await self._channel_named(channel)
+        msg = await target.send(embed=to_discord_embed(embed), view=buttons_view(buttons))
+        return msg.id
+
+    async def edit_embed(self, channel: str, message_id: int, embed: EmbedData,
+                         buttons: list[tuple[str, str]] | None = None) -> None:
+        target = await self._channel_named(channel)
+        msg = await target.fetch_message(message_id)
+        await msg.edit(content=None, embed=to_discord_embed(embed), view=buttons_view(buttons))
 
     # --- eventos ----------------------------------------------------------
     async def on_ready(self) -> None:
@@ -327,7 +355,7 @@ class DiscordBot:
             if guild is not None:
                 try:
                     self.channels = await ensure_channels(guild, self.db, self.channel_ids)
-                    self._channel = self.channels.get("logs") or self._channel  # avisos vão para o #logs
+                    self._channel = self.channels.get("alertas") or self._channel  # avisos vão para o #alertas
                 except discord.Forbidden:
                     log.warning("sem permissão para criar canais: tudo fica em #%s",
                                 getattr(configured, "name", self.channel_id))
@@ -417,6 +445,9 @@ class DiscordBot:
                 return
             if action == "discard":
                 await interaction.response.send_modal(DiscardModal(self.desk, cid))
+                return
+            if action == "approve":
+                await interaction.response.send_modal(ApproveModal(self.desk, cid))
                 return
             await interaction.response.defer(ephemeral=True, thinking=True)
             try:
@@ -569,6 +600,37 @@ class DiscardModal(discord.ui.Modal, title="Descartar clipe"):
         await interaction.followup.send(msg[:2000], ephemeral=True)
 
 
+class ApproveModal(discord.ui.Modal, title="Aprovar clipe"):
+    """Horário opcional: o YouTube agenda; as outras plataformas saem na hora."""
+
+    def __init__(self, desk: ApprovalDesk, candidate_id: int):
+        super().__init__(timeout=600)
+        self.desk = desk
+        self.candidate_id = candidate_id
+        self.when = discord.ui.TextInput(
+            label="Horário no YouTube (vazio = agora)",
+            placeholder="ex.: 21:30 · amanhã 18:00 · 12/12 18:00",
+            max_length=40, required=False)
+        self.add_item(self.when)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True)
+        try:
+            schedule = parse_schedule(str(self.when.value), utcnow())
+        except ScheduleError as e:
+            await interaction.followup.send(str(e)[:2000], ephemeral=True)
+            return
+        except (ValueError, OverflowError):  # datas extremas ("31/12/9999") não vazam
+            await interaction.followup.send(SCHEDULE_HINT, ephemeral=True)
+            return
+        try:
+            msg = await self.desk.handle("approve", self.candidate_id, schedule=schedule)
+        except Exception as e:
+            log.exception("aprovar o clipe %s falhou", self.candidate_id)
+            msg = f"Erro ao aprovar: {e}"
+        await interaction.followup.send(msg[:2000], ephemeral=True)
+
+
 _BUTTONS = (("✅ Aprovar", "approve", discord.ButtonStyle.success),
             ("✏️ Editar", "edit", discord.ButtonStyle.secondary),
             ("❌ Descartar", "discard", discord.ButtonStyle.danger))
@@ -585,7 +647,7 @@ class DiscordJobNotifier:
         return (self.bot.client.get_channel(channel_id)
                 or await self.bot.client.fetch_channel(channel_id))
 
-    async def progress(self, job, text, view=None):
+    async def progress(self, job, text):
         if not job.get("thread_id") or not job.get("status_message_id"):
             return
         if self._last.get(job["id"]) == text:
@@ -593,7 +655,8 @@ class DiscordJobNotifier:
         await asyncio.wait_for(self.bot._ready.wait(), timeout=120)
         thread = await self._channel(job["thread_id"])
         msg = await thread.fetch_message(job["status_message_id"])
-        await msg.edit(content=text[:2000], view=view or cancel_view(job["id"]))
+        await msg.edit(content=None, embed=to_discord_embed(thread_status(job["id"], text)),
+                       view=cancel_view(job["id"]))
         self._last[job["id"]] = text
 
     async def cancelled(self, job):
@@ -623,37 +686,35 @@ class DiscordJobNotifier:
         self._last.pop(job["id"], None)
 
     async def finished(self, job, ok, text):
-        reserve = 0
+        """Apaga a thread e troca o ⏳ pelo resultado na mensagem do link: o resultado
+        fica no cartão do #jobs."""
         try:
-            reserve = len({c.series_id or c.id for c in self.bot.db.job_candidates(job["id"])
-                           if c.state is State.RESERVE})
-        except Exception as e:  # falha de banco não pode sumir com a mensagem final
-            log.warning("reserva do job %s não contada: %s", job.get("id"), e)
+            await asyncio.wait_for(self.bot._ready.wait(), timeout=120)
+        except asyncio.TimeoutError:
+            log.warning("Discord indisponível: job %s terminou sem limpar a thread",
+                        job.get("id"))
+            return
         try:
             if job.get("thread_id"):
-                thread = await self._channel(job["thread_id"])
-                if getattr(thread, "archived", False):
-                    try:
-                        await thread.edit(archived=False)
-                    except Exception:
-                        pass
-            view = finished_view(job["id"], reserve)
-            await self.progress(job, ("✅ " if ok else "❌ ") + text, view=view)
-        except Exception as e:  # o aviso na thread não pode impedir a troca da reação
-            log.warning("status final do job %s não editado: %s", job.get("id"), e)
-        if job.get("channel_id") and job.get("message_id"):
-            channel = await self._channel(job["channel_id"])
-            msg = await channel.fetch_message(job["message_id"])
-            try:
-                await msg.remove_reaction("⏳", self.bot.client.user)
-            except discord.HTTPException:
-                pass
-            await msg.add_reaction("✅" if ok else "❌")
+                await remove_thread(await self._channel(job["thread_id"]))
+        except Exception as e:
+            log.warning("thread do job %s não removida: %s", job.get("id"), e)
+        try:
+            if job.get("channel_id") and job.get("message_id"):
+                channel = await self._channel(job["channel_id"])
+                msg = await channel.fetch_message(job["message_id"])
+                try:
+                    await msg.remove_reaction("⏳", self.bot.client.user)
+                except discord.HTTPException:
+                    pass
+                await msg.add_reaction("✅" if ok else "❌")
+        except Exception as e:
+            log.warning("reação do job %s não trocada: %s", job.get("id"), e)
         self._last.pop(job["id"], None)
 
 
 class DiscordApprovalTransport:
-    """Cards do #aprovação. Os botões são tratados em DiscordBot.on_interaction pelo
+    """Cards do #para-aprovar. Os botões são tratados em DiscordBot.on_interaction pelo
     custom_id, então continuam funcionando depois de um reinício do app."""
 
     def __init__(self, bot: DiscordBot):
@@ -697,3 +758,55 @@ class DiscordApprovalTransport:
         else:
             view = None
         await msg.edit(content=text[:2000], view=view)
+
+    @staticmethod
+    def _record_view(candidate_id: int, retry, delete_button: bool):
+        buttons = []
+        for n in retry:  # "plataforma" (clipe único) ou (id da parte, plataforma, nº da parte)
+            if isinstance(n, tuple):
+                pid, name, part = n
+                buttons.append((f"🔁 P{part} {PANEL_LABEL.get(name, name)}",
+                                approval_custom_id(f"retry-{name}", pid)))
+            else:
+                buttons.append((f"🔁 {PANEL_LABEL.get(n, n)}",
+                                approval_custom_id(f"retry-{n}", candidate_id)))
+        if delete_button:
+            buttons.append(("🗑️ Apagar post", f"del:{candidate_id}"))
+        return buttons_view(buttons)
+
+    async def delete_card(self, message_id):
+        try:
+            async def _do():
+                channel = await self.bot.approval_channel()
+                msg = await channel.fetch_message(message_id)
+                await msg.delete()
+            await asyncio.wait_for(_do(), EMBED_TIMEOUT)
+        except discord.NotFound:
+            pass
+        except Exception as e:
+            log.warning("card %s não apagado: %s", message_id, e)
+
+    async def post_record(self, channel, embed, candidate_id, retry=(), delete_button=False):
+        try:
+            async def _do():
+                target = await self.bot._channel_named(channel)
+                msg = await target.send(
+                    embed=to_discord_embed(embed),
+                    view=self._record_view(candidate_id, retry, delete_button))
+                return msg.id
+            return await asyncio.wait_for(_do(), EMBED_TIMEOUT)
+        except Exception as e:
+            log.warning("registro #%s não postado em %s: %s", candidate_id, channel, e)
+            return 0
+
+    async def edit_record(self, channel, message_id, embed, candidate_id, retry=(),
+                          delete_button=False):
+        try:
+            async def _do():
+                target = await self.bot._channel_named(channel)
+                msg = await target.fetch_message(message_id)
+                await msg.edit(content=None, embed=to_discord_embed(embed),
+                               view=self._record_view(candidate_id, retry, delete_button))
+            await asyncio.wait_for(_do(), EMBED_TIMEOUT)
+        except Exception as e:
+            log.warning("registro #%s não editado em %s: %s", candidate_id, channel, e)

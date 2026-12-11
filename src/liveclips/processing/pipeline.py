@@ -10,13 +10,14 @@ import asyncio
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Awaitable, Callable
 
 from ..ai.evaluator import AIUnavailable, Evaluator
 from ..ai.verdict import Verdict
 from ..core.config import Settings
 from ..core.db import DB
 from ..core.models import Candidate, State
+from ..control.embeds import fmt_duration
 from ..control.runtime import RuntimeSettings
 from ..core.timeutil import local_day, utcnow
 
@@ -33,7 +34,11 @@ class Pipeline:
     concurrency: int = 2
     ai_down: bool = False
     runtime: RuntimeSettings | None = None
+    notice: Callable[[str, str, str], Awaitable[None]] | None = None
     _down_streak: int = 0
+    _reported_down: bool = False
+    _down_since: object = None
+    _down_reason: str = ""
 
     def __post_init__(self) -> None:
         if self.runtime is None:
@@ -94,7 +99,28 @@ class Pipeline:
             self._set(c, State.PROCESSING)
         self.ai_down = False
         await asyncio.gather(*(self.process(c) for c in batch))
+        await self._report_ai(len(batch))
         return len(batch)
+
+    async def _report_ai(self, batch_size: int) -> None:
+        """Avisa a queda e a volta da IA, uma vez cada. Tick sem nada para avaliar não
+        prova que a IA voltou."""
+        if self.notice is None:
+            return
+        try:
+            if self.ai_down and not self._reported_down:
+                self._reported_down, self._down_since = True, self.now_fn()
+                waiting = len(self.db.by_state(State.DETECTED, 500))
+                await self.notice("error", "🧠 IA fora do ar",
+                                  f"{self._down_reason or 'sem resposta'}\n"
+                                  f"{waiting} corte(s) esperando; tento de novo sozinho.")
+            elif not self.ai_down and self._reported_down and batch_size:
+                self._reported_down = False
+                secs = (self.now_fn() - self._down_since).total_seconds()
+                await self.notice("ok", "🧠 IA voltou",
+                                  f"Ficou fora do ar por {fmt_duration(secs)}.")
+        except Exception as e:
+            log.warning("aviso da IA não enviado: %s", e)
 
     async def process(self, c: Candidate) -> None:
         group = [c]
@@ -119,8 +145,9 @@ class Pipeline:
             if c.series_id:
                 meta["parts"] = c.parts
             verdict = await self.evaluator.evaluate(Path(c.raw_path), meta)
-        except AIUnavailable:
+        except AIUnavailable as e:
             self.ai_down = True
+            self._down_reason = str(e)[:200]
             self._set(c, State.DETECTED, "IA indisponível, aguardando")
             return
         except Exception as e:

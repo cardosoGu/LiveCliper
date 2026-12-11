@@ -17,9 +17,9 @@ CREATE TABLE IF NOT EXISTS candidates (
   view_count INTEGER NOT NULL, spike_score REAL NOT NULL, rank REAL NOT NULL,
   state TEXT NOT NULL, raw_path TEXT, vertical_path TEXT, transcript TEXT,
   ai_score REAL, ai_json TEXT, reason TEXT, updated_at TEXT NOT NULL,
-  extra_clip_url TEXT, approval_message_id INTEGER, priority INTEGER NOT NULL DEFAULT 0,
+  extra_clip_url TEXT, approval_message_id INTEGER, record_message_id INTEGER, priority INTEGER NOT NULL DEFAULT 0,
   job_id INTEGER, start_s REAL, end_s REAL,
-  series_id TEXT, part INTEGER, parts INTEGER, channel_name TEXT
+  series_id TEXT, part INTEGER, parts INTEGER, channel_name TEXT, publish_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_cand_state ON candidates(state);
 CREATE INDEX IF NOT EXISTS idx_cand_channel ON candidates(channel, created_at);
@@ -58,6 +58,7 @@ _COLS = [
     "state", "raw_path", "vertical_path", "transcript", "ai_score", "ai_json",
     "reason", "updated_at", "extra_clip_url", "approval_message_id", "priority",
     "job_id", "start_s", "end_s", "series_id", "part", "parts", "channel_name",
+    "record_message_id", "publish_at",
 ]
 
 
@@ -77,6 +78,8 @@ def _from_row(row: sqlite3.Row) -> Candidate:
     d = dict(row)
     d["created_at"] = parse_iso(d["created_at"])
     d["updated_at"] = parse_iso(d["updated_at"])
+    if d.get("publish_at"):
+        d["publish_at"] = parse_iso(d["publish_at"])
     d["state"] = State(d["state"])
     return Candidate(**d)
 
@@ -102,6 +105,8 @@ class DB:
         "part": "INTEGER",
         "parts": "INTEGER",
         "channel_name": "TEXT",
+        "record_message_id": "INTEGER",
+        "publish_at": "TEXT",
     }
 
     def _migrate(self) -> None:
@@ -112,6 +117,9 @@ class DB:
         self.conn.execute("CREATE INDEX IF NOT EXISTS idx_cand_job ON candidates(job_id)")
         self.conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_cand_series ON candidates(series_id)")
+        job_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(jobs)")}
+        if "log_message_id" not in job_cols:
+            self.conn.execute("ALTER TABLE jobs ADD COLUMN log_message_id INTEGER")
         self.conn.commit()
 
     # --- candidatos -------------------------------------------------------
@@ -148,7 +156,7 @@ class DB:
         return [_from_row(r) for r in rows]
 
     def awaiting_cards(self, posted: bool, limit: int = 50) -> list[Candidate]:
-        """Candidatos aguardando aprovação, com (posted) ou sem card no #aprovação."""
+        """Candidatos aguardando aprovação, com (posted) ou sem card no #para-aprovar."""
         cond = "IS NOT NULL" if posted else "IS NULL"
         rows = self.conn.execute(
             "SELECT * FROM candidates WHERE state=?"
@@ -209,7 +217,7 @@ class DB:
 
     # --- jobs sob demanda -------------------------------------------------
     _JOB_FIELDS = {"state", "step", "progress", "title", "thread_id", "status_message_id",
-                   "error"}
+                   "error", "log_message_id"}
 
     def create_job(self, url: str, instructions: str, channel_id: int | None,
                    message_id: int | None) -> int:

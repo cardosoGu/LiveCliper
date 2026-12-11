@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from .evaluator import AIBadAnswer, AIUnavailable
 from .gemini import _client as _gemini_client
-from .gemini import model_list
+from .gemini import model_list, note_failure
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +29,7 @@ async def _gemini_text(cfg, prompt: str, model_cls: type[BaseModel]) -> str:
                         model=model, contents=[prompt], config=config)
                     return resp.text
                 except Exception as e:
+                    note_failure(n, e)
                     errors.append(f"{model}/chave{n}: {str(e)[:100]}")
         raise RuntimeError("Gemini (texto) falhou: " + " | ".join(errors))
 
@@ -73,6 +74,7 @@ async def _gemini_audio(cfg, audio: Path, prompt: str, model_cls: type[BaseModel
                         model=model, contents=[part, prompt], config=config)
                     return resp.text
                 except Exception as e:
+                    note_failure(n, e)
                     errors.append(f"{model}/chave{n}: {str(e)[:100]}")
         raise RuntimeError("Gemini (áudio) falhou: " + " | ".join(errors))
 

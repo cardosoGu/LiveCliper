@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timedelta, timezone
 
 from .base import PostResult, PublishJob
 
+MIN_AHEAD = timedelta(minutes=2)  # o YouTube rejeita/ignora publishAt muito próximo
 SCOPES = ["https://www.googleapis.com/auth/youtube"]
 
 
@@ -29,13 +31,24 @@ class YouTubePublisher:
         return build("youtube", "v3", credentials=creds, cache_discovery=False)
 
     async def publish(self, job: PublishJob) -> PostResult:
+        scheduled: datetime | None = None
+        # agendar exige privado + publishAt; só faz sentido no modo public (nos outros, a
+        # privacidade configurada é a que vale e o scheduler avisa que não agendou)
+        if (self.privacy == "public" and job.publish_at is not None
+                and job.publish_at > datetime.now(timezone.utc) + MIN_AHEAD):
+            scheduled = job.publish_at.astimezone(timezone.utc)
+
         def call() -> str:
             from googleapiclient.http import MediaFileUpload
 
+            status = {"privacyStatus": self.privacy, "selfDeclaredMadeForKids": False}
+            if scheduled is not None:
+                status["privacyStatus"] = "private"  # o YouTube exige privado + publishAt
+                status["publishAt"] = scheduled.strftime("%Y-%m-%dT%H:%M:%SZ")
             body = {
                 "snippet": {"title": (job.title or "Clipe da live")[:100],
                             "description": job.caption[:5000], "categoryId": "20"},
-                "status": {"privacyStatus": self.privacy, "selfDeclaredMadeForKids": False},
+                "status": status,
             }
             req = self._service().videos().insert(
                 part="snippet,status", body=body,
@@ -47,7 +60,7 @@ class YouTubePublisher:
             return resp["id"]
 
         vid = await asyncio.to_thread(call)
-        return PostResult(self.name, vid, f"https://youtube.com/shorts/{vid}")
+        return PostResult(self.name, vid, f"https://youtube.com/shorts/{vid}", scheduled)
 
     async def delete(self, post_id: str) -> bool:
         def call() -> None:

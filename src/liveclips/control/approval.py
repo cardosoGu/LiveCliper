@@ -1,19 +1,22 @@
-"""#aprovação: cada clipe aprovado pela IA vira um card com botões; só o que o admin
+"""#para-aprovar: cada clipe aprovado pela IA vira um card com botões; só o que o admin
 aprova vai para a fila de publicação. Independente do Discord (o transporte é injetado)."""
 from __future__ import annotations
 
 import asyncio
 import logging
 import shutil
+from datetime import datetime
 from pathlib import Path
 from typing import Awaitable, Callable, Protocol
 
 from ..ai.verdict import Verdict
 from ..core.db import DB
 from ..core.models import Candidate, State
-from ..core.timeutil import utcnow
+from ..core.timeutil import parse_iso, utcnow
 from ..ondemand.topics import fmt_time
+from .embeds import approved_record, rejected_record
 from .runtime import RuntimeSettings
+from .schedule import fmt_local
 
 log = logging.getLogger(__name__)
 
@@ -40,6 +43,14 @@ class ApprovalTransport(Protocol):
     async def edit(self, message_id: int, candidate_id: int, text: str,
                    buttons: bool, retry: tuple[str, ...] = ()) -> None: ...
 
+    async def delete_card(self, message_id: int) -> None: ...
+
+    async def post_record(self, channel: str, embed, candidate_id: int,
+                          retry: tuple[str, ...] = (), delete_button: bool = False) -> int: ...
+
+    async def edit_record(self, channel: str, message_id: int, embed, candidate_id: int,
+                          retry: tuple[str, ...] = (), delete_button: bool = False) -> None: ...
+
 
 class LogApprovalTransport:
     """Sem Discord configurado: os cards só aparecem no log."""
@@ -51,6 +62,17 @@ class LogApprovalTransport:
     async def edit(self, message_id, candidate_id, text, buttons, retry=()):
         log.info("[aprovação #%s] %s", candidate_id, text)
 
+    async def delete_card(self, message_id):
+        log.info("[aprovação] card %s removido", message_id)
+
+    async def post_record(self, channel, embed, candidate_id, retry=(), delete_button=False):
+        log.info("[#%s #%s] %s", channel, candidate_id, embed.title)
+        return 0
+
+    async def edit_record(self, channel, message_id, embed, candidate_id, retry=(),
+                          delete_button=False):
+        log.info("[#%s #%s] %s", channel, candidate_id, embed.title)
+
 
 class ApprovalDesk:
     def __init__(self, db: DB, runtime: RuntimeSettings, transport: ApprovalTransport,
@@ -59,7 +81,9 @@ class ApprovalDesk:
                  expose: Callable[[str], Awaitable[str]],
                  platform_names: list[str], upload_limit_mb: float = 10.0,
                  now_fn: Callable = utcnow,
-                 retry: Callable[[Candidate, str], Awaitable[str]] | None = None):
+                 retry: Callable[[Candidate, str], Awaitable[str]] | None = None,
+                 on_job_ready: Callable[[int, int], Awaitable[None]] | None = None,
+                 youtube_schedules: bool = True):
         self.db = db
         self.runtime = runtime
         self.transport = transport
@@ -70,12 +94,19 @@ class ApprovalDesk:
         self.limit_bytes = int(upload_limit_mb * 1024 * 1024)
         self.now_fn = now_fn
         self.retry = retry
+        self.on_job_ready = on_job_ready
         self._retrying: set[tuple[int, str]] = set()
+        self._deciding: set[int] = set()  # aprovando/descartando (o estado só muda após o post)
+        # o YouTube só agenda ligado e em modo public (main.py informa; sem publicador, não agenda)
+        self.youtube_schedules = youtube_schedules
 
     # --- cards ------------------------------------------------------------
     async def tick(self) -> int:
         posted = 0
+        jobs: set[int] = set()
         for c in self.db.awaiting_cards(posted=False, limit=100):
+            if c.job_id is not None:
+                jobs.add(c.job_id)
             try:
                 if c.series_id:
                     posted += await self._post_series(c)
@@ -83,12 +114,32 @@ class ApprovalDesk:
                     posted += 1
             except Exception as e:  # um card quebrado não trava a fila inteira
                 log.warning("card do clipe %s falhou: %s", c.id, e)
+        for job_id in sorted(jobs):
+            await self._announce_job_ready(job_id)
         return posted
+
+    async def _announce_job_ready(self, job_id: int) -> None:
+        """Avisa uma vez, quando todo corte promovido do job já tem card."""
+        if self.on_job_ready is None or self.db.kv_get(f"job_ready:{job_id}"):
+            return
+        try:
+            cands = self.db.job_candidates(job_id)
+            carded = [c for c in cands if c.approval_message_id is not None]
+            if any(c.state is State.AWAITING_APPROVAL and c.approval_message_id is None
+                   for c in cands):
+                return
+            n = len({c.series_id or c.id for c in carded})
+            if n == 0:
+                return
+            self.db.kv_set(f"job_ready:{job_id}", "1")
+            await self.on_job_ready(job_id, n)
+        except Exception as e:
+            log.warning("aviso de cards do job %s não enviado: %s", job_id, e)
 
     async def _post(self, c: Candidate) -> bool:
         verdict = Verdict.model_validate_json(c.ai_json)
         if not await self.render(c, verdict):
-            return False  # o render marcou o clipe como failed e avisou no #logs
+            return False  # o render marcou o clipe como failed e avisou no #alertas
         video, link = await self._attachment(Path(c.vertical_path))
         no_video = video is None and link is None
         c.approval_message_id = await self.transport.post(
@@ -175,7 +226,8 @@ class ApprovalDesk:
         return "\n".join(lines)
 
     # --- ações ------------------------------------------------------------
-    async def handle(self, action: str, candidate_id: int, note: str = "") -> str:
+    async def handle(self, action: str, candidate_id: int, note: str = "",
+                     schedule: datetime | None = None) -> str:
         c = self.db.get(candidate_id)
         if c is None:
             return "Clipe não encontrado."
@@ -196,28 +248,33 @@ class ApprovalDesk:
         if c.state is not State.AWAITING_APPROVAL:
             return f"Esse clipe já foi decidido ({c.state.value})."
         group = self._group(c)
+        if any(p.id in self._deciding for p in group):
+            return "Esse clipe já foi decidido (em andamento)."  # clique duplo
         note = " ".join((note or "").split())[:500]
-        if action in ("approve", "discard"):
+        if action not in ("approve", "discard"):
+            return "Ação desconhecida."
+        self._deciding.update(p.id for p in group)
+        try:
             self._learn(group[0], "descartado" if action == "discard" else "aprovado", note)
-        if action == "approve":
-            for p in group:
-                p.state = State.APPROVED
-                p.reason = None  # daqui em diante, reason guarda falhas de publicação
-                self.db.update(p)
-            for p in group:
-                await self.on_status(p)
-            return "✅ Aprovado: entrou na fila."
-        if action == "discard":
+            if action == "approve":
+                for p in group:
+                    p.state = State.APPROVED
+                    p.reason = None  # daqui em diante, reason guarda falhas de publicação
+                    p.publish_at = schedule  # a série inteira leva o mesmo horário
+                await self._move_to_record(group, "aprovados")
+                if schedule is not None and self.youtube_schedules:
+                    return (f"✅ Aprovado: YouTube agendado para {fmt_local(schedule)}; "
+                            "as outras plataformas saem agora.")
+                return "✅ Aprovado: entrou na fila."
             for p in group:
                 p.state = State.DISCARDED
                 p.reason = "descartado no Discord" + (f": {note}" if note else "")
                 self._delete_media(p)
                 p.raw_path = p.vertical_path = None
-                self.db.update(p)
-            for p in group:
-                await self.on_status(p)
+            await self._move_to_record(group, "reprovados", note)
             return "❌ Descartado."
-        return "Ação desconhecida."
+        finally:
+            self._deciding.difference_update(p.id for p in group)
 
     def _learn(self, c: Candidate, decision: str, note: str) -> None:
         """Guarda a decisão como exemplo para a IA (a série conta uma vez, pela Parte 1)."""
@@ -274,8 +331,103 @@ class ApprovalDesk:
                 return
 
     # --- status depois da decisão -----------------------------------------
+    def _origin(self, c: Candidate) -> str:
+        return f"🔗 {c.title[:80]} · {fmt_time(c.start_s or 0)}"
+
+    def _publication_lines(self, c: Candidate) -> list[str]:
+        lines = []
+        for p in self.db.publications_for(c.id):
+            label = PLATFORM_LABEL.get(p["platform"], p["platform"])
+            if (p["url"] and p["platform"] == "youtube" and c.publish_at
+                    and parse_iso(p["published_at"]) < c.publish_at):  # horário ainda no futuro
+                lines.append(f"{label} 🕒 agendado para {fmt_local(c.publish_at)} · {p['url']}")
+            elif p["url"]:
+                lines.append(f"{label} ✅ {p['url']}")
+            elif p["platform"] == "tiktok":
+                lines.append(f"{label} 📥 caixa de entrada do app (finalize lá)")
+            else:
+                lines.append(f"{label} 🔒 enviado (privado)")
+        return lines
+
+    def _scheduled(self, c: Candidate) -> str:
+        return fmt_local(c.publish_at) if c.publish_at and self.youtube_schedules else ""
+
+    def _failures(self, c: Candidate) -> str:
+        names = self.failed_platforms(c)
+        if not names:  # ainda não publicado: mostra a última falha, se houver
+            return c.reason or ""
+        parts = []
+        for name in names:
+            err = next((e for e in (c.reason or "").split("; ") if e.startswith(f"{name}:")), "")
+            parts.append(f"{PLATFORM_LABEL.get(name, name)}: {err.removeprefix(f'{name}:').strip()}")
+        return "; ".join(parts)
+
+    async def _move_to_record(self, group: list[Candidate], channel: str, note: str = "") -> None:
+        """Posta o registro no canal de destino e só então apaga o(s) card(s) do
+        #para-aprovar (nunca perde o clipe se o Discord falhar). Falha de Discord nunca
+        desfaz a decisão: vira aviso no log e o card antigo fica."""
+        first = group[0]
+        old = [p.approval_message_id for p in group if p.approval_message_id]
+        record_id = 0
+        try:
+            verdict = Verdict.model_validate_json(first.ai_json)
+            origin = self._origin(first)
+            if channel == "aprovados":
+                embed = approved_record(first, verdict, [], origin,
+                                         scheduled=self._scheduled(first))
+            else:
+                embed = rejected_record(first, verdict, note, origin)
+            # o clipe ainda está AWAITING_APPROVAL no banco: o scheduler não o enxerga
+            # (e não grava um snapshot velho por cima) enquanto o Discord responde
+            record_id = await self.transport.post_record(channel, embed, first.id)
+            if not record_id:
+                log.warning("registro do clipe %s não postado em #%s: card mantido",
+                            first.id, channel)
+        except Exception as e:
+            record_id = 0
+            log.warning("registro do clipe %s não postado: %s", first.id, e)
+        for p in group:  # UM update por parte: estado novo + id do registro juntos
+            if record_id:
+                p.record_message_id = record_id
+                p.approval_message_id = None
+            self.db.update(p)
+        if not record_id:
+            return
+        for mid in old:
+            try:
+                await self.transport.delete_card(mid)
+            except Exception as e:
+                log.warning("card %s não apagado: %s", mid, e)
+
+    async def _edit_record(self, c: Candidate) -> None:
+        """O registro da série agrega todas as partes: linhas, falhas e 🔁 por parte."""
+        parts = (self.db.series_parts(c.series_id) if c.series_id else []) or [c]
+        multi = len(parts) > 1
+        lines: list[str] = []
+        failures: list[str] = []
+        retry: list = []
+        for p in parts:
+            tag = f"Parte {p.part}: " if multi else ""
+            if p.state is State.PUBLISHED:
+                lines += [tag + ln for ln in self._publication_lines(p)]
+            if (f := self._failures(p)):
+                failures.append(tag + f)
+            for name in self.failed_platforms(p):
+                retry.append((p.id, name, p.part) if multi else name)
+        first = parts[0]
+        verdict = Verdict.model_validate_json(first.ai_json)
+        embed = approved_record(first, verdict, lines, self._origin(first), "; ".join(failures),
+                                scheduled=self._scheduled(first))
+        await self.transport.edit_record("aprovados", c.record_message_id, embed, first.id,
+                                         tuple(retry[:24]), delete_button=bool(lines))
+
     async def on_status(self, c: Candidate) -> None:
         c = self.db.get(c.id) or c
+        if c.record_message_id:
+            if c.state is State.DISCARDED:
+                return
+            await self._edit_record(c)
+            return
         if not c.approval_message_id:
             return
         verdict = Verdict.model_validate_json(c.ai_json)
@@ -287,6 +439,8 @@ class ApprovalDesk:
     def status_line(self, c: Candidate) -> str:
         if c.state is State.APPROVED:
             line = "✅ aprovado — na fila de publicação"
+            if c.publish_at and self.youtube_schedules:
+                line += f" · 🕒 YouTube agendado para {fmt_local(c.publish_at)}"
             if c.reason:
                 line += f" · última tentativa falhou: {c.reason}"
             return line

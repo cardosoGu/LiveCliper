@@ -80,16 +80,31 @@ async def amain() -> None:
         if bot is not None:
             bot.attach(monitor)
 
+        from .ai import gemini as gemini_mod
+
+        loop = asyncio.get_running_loop()
+
+        def key_quota(n: int) -> None:  # chamado da thread do Gemini
+            asyncio.run_coroutine_threadsafe(
+                monitor.notice("warn", f"🔑 Chave {n} do Gemini sem cota",
+                               f"A chave {n} estourou a cota. Avisei só uma vez hoje; "
+                               "as outras chaves seguem sendo usadas."), loop)
+
+        gemini_mod.set_quota_hook(key_quota)
+
         pipeline = Pipeline(db, cfg, Evaluator(cfg, db), media_dir, runtime=runtime)
+        pipeline.notice = monitor.notice
         if bot is not None:
             from .control.discord_bot import DiscordJobNotifier
+            from .control.job_log import CompositeJobNotifier, JobLogNotifier
 
-            job_notifier = DiscordJobNotifier(bot)
+            job_notifier = CompositeJobNotifier(DiscordJobNotifier(bot),
+                                                JobLogNotifier(db, monitor))
         else:
             job_notifier = LogJobNotifier()
         ingest.configure(cookies_file=data / "youtube-cookies.txt")  # opcional
         ondemand = OnDemandRunner(db, cfg, http, data / "jobs", media_dir, job_notifier,
-                                 twitch=twitch)
+                                 twitch=twitch, notice=monitor.notice)
         if bot is not None:
             bot.attach_ondemand(ondemand)
         scheduler = Scheduler(db, cfg, publishers, media_server, monitor, runtime)
@@ -102,24 +117,33 @@ async def amain() -> None:
         desk = ApprovalDesk(db, runtime, approval_transport, scheduler.ensure_rendered,
                             make_preview, media_server.expose,
                             [p.name for p in publishers], cfg.discord_upload_limit_mb,
-                            retry=scheduler.publish_to)
+                            retry=scheduler.publish_to,
+                            youtube_schedules=(cfg.yt_mode == "public"
+                                               and "youtube" in [p.name for p in publishers]))
         scheduler.on_status = desk.on_status
+
+        async def job_ready(job_id: int, n: int) -> None:
+            await monitor.notice("ok", f"✅ Job #{job_id}: {n} corte(s) no #para-aprovar",
+                                 "Todos os cortes promovidos já estão para revisar.",
+                                 channel="jobs")
+
+        desk.on_job_ready = job_ready
         if bot is not None:
             bot.attach_desk(desk)
 
-        def panel_status() -> list[str]:
+        def panel_status() -> list[tuple[str, str]]:
             day = local_day(utcnow()).isoformat()
             evals = int(float(db.kv_get(f"ai_evals:{day}", "0") or 0))
             waiting = db.count_awaiting()
             posts = db.publications_count_since(local_midnight_utc(utcnow()))
+            ai = ("⚠️ fora do ar, tentando de novo" if pipeline.ai_down
+                  else "⏸️ limite diário atingido: os cortes esperam até amanhã"
+                  if pipeline.budget_exhausted() else "Gemini ✅")
             return [
-                ondemand.status_line(),
-                f"🧠 IA: {evals}/{cfg.ai_daily_budget} avaliações hoje · "
-                + ("⚠️ fora do ar, tentando de novo" if pipeline.ai_down
-                   else "⏸️ limite diário atingido: os cortes esperam até amanhã"
-                   if pipeline.budget_exhausted() else "Gemini ✅"),
-                f"📥 Aprovação: {waiting} aguardando",
-                f"📤 Hoje: {posts} publicados",
+                ("🔗 Sob demanda", ondemand.status_line().removeprefix("🔗 Sob demanda: ")),
+                ("🧠 IA hoje", f"{evals}/{cfg.ai_daily_budget} avaliações · {ai}"),
+                ("📥 Fila de aprovação", f"{waiting} aguardando"),
+                ("📤 Publicados hoje", str(posts)),
             ]
 
         panel = Panel(runtime, [p.name for p in publishers], panel_status)

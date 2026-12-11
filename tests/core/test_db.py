@@ -260,3 +260,45 @@ def test_old_database_without_channel_name_is_migrated(tmp_path):
     c.channel_name = "El Gato"
     db.update(c)
     assert db.get(c.id).channel_name == "El Gato"
+
+
+def test_job_has_log_message_id(db):
+    jid = db.create_job("u", "", None, None)
+    assert db.get_job(jid)["log_message_id"] is None
+    db.update_job(jid, log_message_id=77)
+    assert db.get_job(jid)["log_message_id"] == 77
+
+
+def test_record_message_id_roundtrip(db):
+    from factories import make_candidate
+    c = make_candidate()
+    db.insert_candidate(c)
+    assert db.get(c.id).record_message_id is None
+    c.record_message_id = 99
+    db.update(c)
+    assert db.get(c.id).record_message_id == 99
+
+
+def test_publish_at_roundtrip(db):
+    from datetime import datetime, timezone
+    c = make_candidate()
+    db.insert_candidate(c)
+    assert db.get(c.id).publish_at is None
+    at = datetime(2026, 12, 12, 21, 0, tzinfo=timezone.utc)
+    c.publish_at = at
+    db.update(c)
+    assert db.get(c.id).publish_at == at
+
+
+def test_publish_at_column_migrates_old_db(tmp_path):
+    import sqlite3
+
+    from liveclips.core.db import DB
+    p = str(tmp_path / "old.db")
+    DB(p).conn.close()
+    conn = sqlite3.connect(p)
+    conn.execute("ALTER TABLE candidates DROP COLUMN publish_at")
+    conn.commit()
+    conn.close()
+    db2 = DB(p)
+    assert "publish_at" in {r[1] for r in db2.conn.execute("PRAGMA table_info(candidates)")}
