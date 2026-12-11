@@ -72,7 +72,7 @@ class JobFailed(Exception):
 
 class OnDemandRunner:
     def __init__(self, db, cfg, http, jobs_dir: Path, media_dir: Path, notifier,
-                 ops: OnDemandOps | None = None, now_fn=utcnow, ai_retry_s: float = 300, twitch=None):
+                 ops: OnDemandOps | None = None, now_fn=utcnow, ai_retry_s: float = 300, twitch=None, notice=None):
         self.db = db
         self.cfg = cfg
         self.http = http
@@ -80,6 +80,8 @@ class OnDemandRunner:
         self.media_dir = media_dir
         self.notifier = notifier
         self._edit_announced: set[int] = set()
+        self.notice = notice
+        self._edit_stats: dict[int, list[int]] = {}  # job -> [falhou, total]
         self.ops = ops or OnDemandOps(edit=edit_mod.refine_cut)
         if self.ops.transcribe is None:
             async def _transcribe(audio, key, http, work):
@@ -342,11 +344,25 @@ class OnDemandRunner:
         got = await self.ops.edit(self.cfg, audio, transcript.words, min(whole[0], t.start),
                                   max(whole[1], t.end), t.why, rms, work, db=self.db,
                                   context=context)
+        stats = self._edit_stats.setdefault(job["id"], [0, 0])
+        stats[1] += 1
+        if got is None:
+            stats[0] += 1
         if got is None:  # plano B: grava o corte de texto para o reinício dar o mesmo corte
             got = whole
         cache[key] = list(got)
         path.write_text(json.dumps(cache), encoding="utf-8")
         return tuple(got)
+
+    async def _edit_summary(self, job: dict) -> None:
+        failed, total = self._edit_stats.pop(job["id"], (0, 0))
+        if not failed or self.notice is None:
+            return
+        try:
+            await self.notice("warn", f"🎧 Job #{job['id']}: editor de áudio",
+                              f"não ajustou {failed} de {total} corte(s), usei o corte de texto")
+        except Exception as e:
+            log.warning("resumo do editor do job %s não enviado: %s", job["id"], e)
 
     async def _cuts(self, job, work, meta, source, transcript, topics, rms, audio) -> int:
         existing = {c.clip_id: c for c in self.db.job_candidates(job["id"])}
@@ -374,6 +390,7 @@ class OnDemandRunner:
             else:
                 sid = f"{job['id']}:{int((source.start + whole[0]) * 10)}"
                 clips.extend((a, b, sid, n, len(parts)) for n, (a, b) in enumerate(parts, 1))
+        await self._edit_summary(job)
         # 1) cria TODAS as linhas antes de cortar (o pipeline nunca vê meia série)
         todo = []  # (i, cand, s, e, sid) ainda por cortar
         made = 0

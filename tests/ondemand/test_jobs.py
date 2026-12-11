@@ -651,3 +651,59 @@ async def test_release_reserve_sends_the_next_best(db, tmp_path):
             if c.state is State.AWAITING_APPROVAL] == [8.0]
     r.release_reserve(jid)
     assert "vazia" in r.release_reserve(jid)
+
+
+async def test_editor_summary_is_sent_once_per_job(db, tmp_path):
+    r, notes, calls = make(db, tmp_path)
+    sent = []
+
+    async def notice(level, title, text):
+        sent.append((level, title, text))
+
+    r.notice = notice
+
+    async def fails(*a, **k):
+        return None
+
+    r.ops.edit = fails
+    jid = r.enqueue("u", "", None, None)
+    await r.process(db.get_job(jid))
+    assert len(sent) == 1
+    level, title, text = sent[0]
+    assert level == "warn" and f"Job #{jid}" in title
+    assert "não ajustou 1 de 1 corte(s)" in text and "corte de texto" in text
+
+
+async def test_no_summary_when_the_editor_worked(db, tmp_path):
+    r, notes, calls = make(db, tmp_path)
+    sent = []
+
+    async def notice(level, title, text):
+        sent.append(text)
+
+    r.notice = notice
+
+    async def fine(cfg, audio, words, start, end, why, rms, work, db=None, context=""):
+        return 31.2, 50.3
+
+    r.ops.edit = fine
+    jid = r.enqueue("u", "", None, None)
+    await r.process(db.get_job(jid))
+    assert sent == []
+
+
+async def test_summary_failure_does_not_fail_the_job(db, tmp_path):
+    r, notes, calls = make(db, tmp_path)
+
+    async def boom(level, title, text):
+        raise RuntimeError("Discord fora")
+
+    r.notice = boom
+
+    async def fails(*a, **k):
+        return None
+
+    r.ops.edit = fails
+    jid = r.enqueue("u", "", None, None)
+    await r.process(db.get_job(jid))
+    assert db.get_job(jid)["state"] != "failed"

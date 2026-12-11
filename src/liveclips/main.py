@@ -104,7 +104,7 @@ async def amain() -> None:
             job_notifier = LogJobNotifier()
         ingest.configure(cookies_file=data / "youtube-cookies.txt")  # opcional
         ondemand = OnDemandRunner(db, cfg, http, data / "jobs", media_dir, job_notifier,
-                                 twitch=twitch)
+                                 twitch=twitch, notice=monitor.notice)
         if bot is not None:
             bot.attach_ondemand(ondemand)
         scheduler = Scheduler(db, cfg, publishers, media_server, monitor, runtime)
