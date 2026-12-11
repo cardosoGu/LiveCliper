@@ -121,7 +121,7 @@ async def amain() -> None:
         scheduler.on_status = desk.on_status
 
         async def job_ready(job_id: int, n: int) -> None:
-            await monitor.notice("ok", f"✅ Job #{job_id}: {n} corte(s) no #aprovação",
+            await monitor.notice("ok", f"✅ Job #{job_id}: {n} corte(s) no #para-aprovar",
                                  "Todos os cortes promovidos já estão para revisar.",
                                  channel="jobs")
 

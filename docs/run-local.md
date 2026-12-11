@@ -33,7 +33,9 @@ Parar: `docker compose down`. Banco e vídeos ficam em `./data` e sobrevivem a r
 
 ### Discord
 1. <https://discord.com/developers/applications> → New Application → aba **Bot** → Reset Token → copie para `DISCORD_BOT_TOKEN`.
-2. Aba **OAuth2 → URL Generator**: marque `bot` e `applications.commands`; em permissões marque *Send Messages*, *Attach Files*, *Use Slash Commands*. Abra a URL gerada e adicione o bot ao seu servidor.
+2. Aba **OAuth2 → URL Generator**: marque `bot` e `applications.commands`; em permissões marque *Send Messages*, *Attach Files*, *Use Slash Commands*, *Manage Channels* (Gerenciar canais) e *Manage Threads* (Gerenciar threads), para o bot criar os canais e as threads. Abra a URL gerada e adicione o bot ao seu servidor.
+
+   Canais criados pelo bot: CONTROLE (#painel, #streamers), CLIPES (#gerar-clipes, #para-aprovar, #aprovados, #reprovados) e REGISTROS (#jobs, #alertas). O `DISCORD_CHANNEL_ID` é o #alertas.
 3. No Discord: Configurações → Avançado → **Modo Desenvolvedor**. Clique com o botão direito no canal → *Copiar ID* (`DISCORD_CHANNEL_ID`) e no seu usuário → *Copiar ID* (`DISCORD_ADMIN_USER_ID`).
 
 ### Twitch (opcional)
@@ -63,7 +65,7 @@ Refresh tokens: `yarn tiktok` (com `TIKTOK_REDIRECT_URI` no `.env`, ou `yarn tik
 O TikTok também aceita `TIKTOK_MODE=draft`: o vídeo vai como rascunho no app do TikTok (precisa do scope `video.upload`).
 
 ## 5. Aprovação e calibração
-1. Com `DRY_RUN=1` (todas as plataformas começam desligadas), mande alguns links e veja os cards no canal #aprovação (aprovar, ⚡ agora, editar ou descartar).
+1. Com `DRY_RUN=1` (todas as plataformas começam desligadas), mande alguns links e veja os cards no canal #para-aprovar (aprovar, ⚡ agora, editar ou descartar).
 2. Ligue as plataformas com `/plataforma`; só o que você aprova é publicado. Ajuste a nota mínima com `/min_score`.
 3. Calibre a IA com ~30 clipes rotulados (inclua spoiler, conteúdo impróprio, inglês e clipes chatos):
    ```bash
@@ -71,11 +73,11 @@ O TikTok também aceita `TIKTOK_MODE=draft`: o vídeo vai como rascunho no app d
    ```
    O objetivo é **zero falsos "publicar"**.
 
-## 6. Como usar: colar link → thread → #aprovação → publicar
+## 6. Como usar: colar link → thread → #para-aprovar → publicar
 1. Em discord.com/developers → seu bot → Bot, ligue o **Message Content Intent** e reinicie o app.
 2. Cole no canal de links `link [instrução]` (ex.: um podcast do YouTube e o que você quer cortar).
 3. Acompanhe o progresso na thread "Cortes #N" que o bot abre na mensagem.
-4. Os cortes chegam no #aprovação, com o título do vídeo e o minuto. O limite de duração é `ONDEMAND_MAX_HOURS`.
+4. Os cortes chegam no #para-aprovar, com o título do vídeo e o minuto. O limite de duração é `ONDEMAND_MAX_HOURS`.
 
 Links de live em andamento também funcionam: no YouTube corta do início da live até agora (ou só as últimas `ONDEMAND_MAX_HOURS` horas); na Twitch precisa de `TWITCH_CLIENT_ID`/`TWITCH_CLIENT_SECRET` e do VOD ligado; na Kick só depois que a live acabar.
 5. Aprove (ou ⚡ agora) e o clipe é publicado nas plataformas ligadas.

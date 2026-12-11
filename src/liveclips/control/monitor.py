@@ -140,6 +140,8 @@ class Monitor:
             return False
 
     async def post_published(self, c, verdict, results, errors) -> None:
+        if results and not errors and getattr(c, "record_message_id", None):
+            return  # o registro no #aprovados já mostra os links e tem os botões
         embed = published_embed(c, verdict, results, errors,
                                 credit_text(c.platform, c.channel))
         buttons = [("🗑️ Apagar post", f"del:{c.id}")] if results else None

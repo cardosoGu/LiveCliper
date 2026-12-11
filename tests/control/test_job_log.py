@@ -112,7 +112,7 @@ async def test_finished_ok_makes_the_card_green_with_reserve_button_and_new_mess
         db.insert_candidate(make_candidate(clip_id=f"c{i}", job_id=jid, state=State.RESERVE))
     await n.progress(db.get_job(jid), "a")
     clock.t = 0.5  # o fim nunca é cortado pelo limite de frequência
-    await n.finished(db.get_job(jid), True, "5 corte(s) indo para o #aprovação")
+    await n.finished(db.get_job(jid), True, "5 corte(s) indo para o #para-aprovar")
     channel, mid, embed, buttons = mon.edits[-1]
     assert embed.color == 0x2ECC71 and "5 corte(s)" in str(embed.fields)
     assert buttons == [("📦 Ver reserva (2)", f"{RESERVE_JOB_PREFIX}{jid}")]

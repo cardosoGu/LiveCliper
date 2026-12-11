@@ -628,7 +628,8 @@ async def test_check_evaluating_sends_only_the_best_and_keeps_a_reserve(db, tmp_
     assert db.get_job(jid)["state"] == "done"
     text = notes.finished[-1][2]
     assert "5 corte(s)" in text and "2 na reserva" in text
-    assert "indo para o #aprovação (renderizando, ~3 min cada)" in text
+    assert "indo para o #para-aprovar (renderizando, ~3 min cada)" in text
+    assert "#aprovação" not in text
     assert "enviado(s)" not in text
 
 

@@ -140,6 +140,26 @@ async def test_post_published_failure_has_no_button(db):
     assert embed.color == 0xE74C3C and buttons is None
 
 
+async def test_published_with_a_record_does_not_repeat_in_alertas(db):
+    m, t, _ = make_monitor(db)
+    c = make_candidate(ai_score=8.0, record_message_id=2001)
+    db.insert_candidate(c)
+    await m.post_published(c, V, [PostResult("instagram", "m1", "https://ig/m1")], [])
+    await m.flush()
+    assert t.embeds == []
+
+
+async def test_partial_publish_and_total_failure_still_alert_with_a_record(db):
+    m, t, _ = make_monitor(db)
+    c = make_candidate(ai_score=8.0, record_message_id=2001)
+    db.insert_candidate(c)
+    await m.post_published(c, V, [PostResult("instagram", "m1", "https://ig/m1")],
+                           ["youtube: cota"])
+    await m.post_published(c, V, [], ["instagram: erro"])
+    await m.flush()
+    assert [e.color for e, _, _ in t.embeds] == [0xF1C40F, 0xE74C3C]
+
+
 async def test_post_embed_returns_the_message_id(db):
     from liveclips.control.embeds import notice
 

@@ -490,7 +490,7 @@ class OnDemandRunner:
         if n == 0:
             return "📦 A reserva deste job está vazia."
         left = self._reserve_units(job_id)
-        return (f"📦 {n} corte(s) da reserva indo para o #aprovação"
+        return (f"📦 {n} corte(s) da reserva indo para o #para-aprovar"
                 + (f" ({left} ainda na reserva)." if left else "."))
 
     async def check_evaluating(self) -> None:
@@ -508,7 +508,7 @@ class OnDemandRunner:
             n_sent = len({c.series_id or c.id for c in sent})  # série conta como um corte
             em_serie = sum(1 for c in sent if c.series_id)
             detail = f" ({em_serie} em série)" if em_serie else ""
-            text = f"{n_sent} corte(s){detail} indo para o #aprovação (renderizando, ~3 min cada)"
+            text = f"{n_sent} corte(s){detail} indo para o #para-aprovar (renderizando, ~3 min cada)"
             if reserve:
                 text += f", {reserve} na reserva (botão 📦 Ver reserva)"
             text += f", {len(rejected)} descartado(s) pela IA"

@@ -1,4 +1,4 @@
-"""#aprovação: cada clipe aprovado pela IA vira um card com botões; só o que o admin
+"""#para-aprovar: cada clipe aprovado pela IA vira um card com botões; só o que o admin
 aprova vai para a fila de publicação. Independente do Discord (o transporte é injetado)."""
 from __future__ import annotations
 

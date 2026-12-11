@@ -153,7 +153,7 @@ class DB:
         return [_from_row(r) for r in rows]
 
     def awaiting_cards(self, posted: bool, limit: int = 50) -> list[Candidate]:
-        """Candidatos aguardando aprovação, com (posted) ou sem card no #aprovação."""
+        """Candidatos aguardando aprovação, com (posted) ou sem card no #para-aprovar."""
         cond = "IS NOT NULL" if posted else "IS NULL"
         rows = self.conn.execute(
             "SELECT * FROM candidates WHERE state=?"

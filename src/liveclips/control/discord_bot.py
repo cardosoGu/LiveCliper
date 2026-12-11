@@ -678,7 +678,7 @@ class DiscordJobNotifier:
 
 
 class DiscordApprovalTransport:
-    """Cards do #aprovação. Os botões são tratados em DiscordBot.on_interaction pelo
+    """Cards do #para-aprovar. Os botões são tratados em DiscordBot.on_interaction pelo
     custom_id, então continuam funcionando depois de um reinício do app."""
 
     def __init__(self, bot: DiscordBot):
