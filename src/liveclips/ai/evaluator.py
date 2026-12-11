@@ -20,7 +20,12 @@ GeminiFn = Callable[[Path, str], Awaitable[str]]
 
 
 class AIUnavailable(Exception):
-    pass
+    """A IA não respondeu (cota, rede, sem chave): vale tentar de novo mais tarde."""
+
+
+class AIBadAnswer(Exception):
+    """A IA respondeu, mas fora do formato pedido: repetir a mesma pergunta daria o mesmo
+    erro, então não é caso de esperar a IA voltar."""
 
 
 class Evaluator:
@@ -32,7 +37,8 @@ class Evaluator:
     async def evaluate(self, video_path: Path, meta: dict) -> Verdict:
         if not (self.cfg.gemini_api_keys or self.cfg.gemini_api_key):
             raise AIUnavailable("nenhuma chave do Gemini configurada")
-        context = streamer_block(self.db, meta.get("channel"))
+        # o crédito (channel) pode ser só "youtube.com"; o nome do canal ainda acha o cadastro
+        context = streamer_block(self.db, meta.get("channel"), meta.get("channel_name"))
         prompt = build_prompt(meta, taste_block(self.db), context)
         try:
             raw = await self.gemini_fn(video_path, prompt)

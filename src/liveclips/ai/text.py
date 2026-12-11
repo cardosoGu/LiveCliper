@@ -7,7 +7,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from .evaluator import AIUnavailable
+from .evaluator import AIBadAnswer, AIUnavailable
 from .gemini import _client as _gemini_client
 from .gemini import model_list
 
@@ -35,15 +35,25 @@ async def _gemini_text(cfg, prompt: str, model_cls: type[BaseModel]) -> str:
     return await asyncio.to_thread(call)
 
 
+def _parse_answer(model_cls: type[BaseModel], raw: str | None) -> BaseModel:
+    """Resposta fora do schema não é falta de IA: sobe AIBadAnswer, não AIUnavailable."""
+    try:
+        return model_cls.model_validate_json(raw)
+    except Exception as e:  # ValidationError, ou resp.text vazio (None)
+        log.warning("Gemini devolveu resposta inválida: %s", str(e)[:200])
+        raise AIBadAnswer(str(e)[:200]) from e
+
+
 async def ask_json(cfg, prompt: str, model_cls: type[BaseModel], db=None,
                    gemini=_gemini_text) -> BaseModel:
     if not (cfg.gemini_api_keys or cfg.gemini_api_key):
         raise AIUnavailable("nenhuma chave do Gemini configurada")
     try:
-        return model_cls.model_validate_json(await gemini(cfg, prompt, model_cls))
+        raw = await gemini(cfg, prompt, model_cls)
     except Exception as e:
         log.warning("IA de texto (Gemini) falhou: %s", str(e)[:200])
         raise AIUnavailable(str(e)[:200]) from e
+    return _parse_answer(model_cls, raw)
 
 
 async def _gemini_audio(cfg, audio: Path, prompt: str, model_cls: type[BaseModel]) -> str:
@@ -75,7 +85,8 @@ async def ask_audio_json(cfg, audio: Path, prompt: str, model_cls: type[BaseMode
     if not (cfg.gemini_api_keys or cfg.gemini_api_key):
         raise AIUnavailable("nenhuma chave do Gemini configurada")
     try:
-        return model_cls.model_validate_json(await gemini(cfg, audio, prompt, model_cls))
+        raw = await gemini(cfg, audio, prompt, model_cls)
     except Exception as e:
         log.warning("IA de áudio (Gemini) falhou: %s", str(e)[:200])
         raise AIUnavailable(str(e)[:200]) from e
+    return _parse_answer(model_cls, raw)

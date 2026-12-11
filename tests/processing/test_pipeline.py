@@ -249,3 +249,22 @@ async def test_ondemand_clip_below_the_minimum_is_still_rejected(db, tmp_path):
     db.update(c)
     await p.tick()
     assert db.get(c.id).state is State.REJECTED_AI
+
+
+async def test_pipeline_passes_channel_display_name_to_the_evaluator(db, tmp_path):
+    p, c = make_pipeline(db, tmp_path, verdict(8.0))
+    c.channel = "youtube.com"
+    db.update(c)
+    got = db.get(c.id)
+    got.channel_name = "El Gato"
+    db.update(got)
+    seen = {}
+    orig = p.evaluator.evaluate
+
+    async def spy(video, meta):
+        seen.update(meta)
+        return await orig(video, meta)
+
+    p.evaluator.evaluate = spy
+    await p.tick()
+    assert seen["channel"] == "youtube.com" and seen["channel_name"] == "El Gato"

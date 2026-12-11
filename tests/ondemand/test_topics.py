@@ -64,6 +64,23 @@ async def test_ask_json_parses_and_raises_when_gemini_fails():
         await ask_json(cfg, "p", TopicsAnswer, gemini=bad)
 
 
+async def test_ask_json_bad_json_is_bad_answer_not_unavailable():
+    from liveclips.ai.evaluator import AIBadAnswer
+    cfg = load_settings({"GEMINI_API_KEY1": "g"})
+
+    async def garbage(cfg, prompt, model_cls):
+        return "não é json"
+
+    with pytest.raises(AIBadAnswer):
+        await ask_json(cfg, "p", TopicsAnswer, gemini=garbage)
+
+    async def wrong_shape(cfg, prompt, model_cls):
+        return '{"cortes": "x"}'
+
+    with pytest.raises(AIBadAnswer):
+        await ask_json(cfg, "p", TopicsAnswer, gemini=wrong_shape)
+
+
 def test_story_flag_is_kept_and_merged():
     ans = TopicsAnswer(cortes=[
         TopicCut(pico=0, manter=True, inicio=90, fim=140, motivo="a"),

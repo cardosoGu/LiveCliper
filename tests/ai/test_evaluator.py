@@ -186,6 +186,20 @@ async def test_evaluator_adds_channel_context_for_registered_streamer(db):
     assert "CONTEXTO DO CANAL — El Gato" in seen[0] and "zoando o Gato" in seen[0]
 
 
+async def test_evaluator_finds_streamer_by_display_name_when_credit_hint_differs(db):
+    # YouTube sem @: o crédito vira "youtube.com", mas o nome do canal ainda acha o cadastro
+    db.add_streamer(name="El Gato", handles="elgato", humor="o chat vive zoando o Gato")
+    seen = []
+
+    async def gemini(path, prompt):
+        seen.append(prompt)
+        return GOOD
+
+    await Evaluator(cfg(), db, gemini).evaluate(
+        VIDEO, {"channel": "youtube.com", "channel_name": "El Gato"})
+    assert "CONTEXTO DO CANAL — El Gato" in seen[0]
+
+
 async def test_evaluator_without_registered_streamer_has_no_context(db):
     seen = []
 

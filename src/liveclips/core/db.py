@@ -5,7 +5,7 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-from .models import Candidate, State
+from .models import CUTTING_REASON, Candidate, State
 from .timeutil import parse_iso, utcnow
 
 SCHEMA = """
@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS candidates (
   ai_score REAL, ai_json TEXT, reason TEXT, updated_at TEXT NOT NULL,
   extra_clip_url TEXT, approval_message_id INTEGER, priority INTEGER NOT NULL DEFAULT 0,
   job_id INTEGER, start_s REAL, end_s REAL,
-  series_id TEXT, part INTEGER, parts INTEGER
+  series_id TEXT, part INTEGER, parts INTEGER, channel_name TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_cand_state ON candidates(state);
 CREATE INDEX IF NOT EXISTS idx_cand_channel ON candidates(channel, created_at);
@@ -57,7 +57,7 @@ _COLS = [
     "duration", "title", "viewers", "view_count", "spike_score", "rank",
     "state", "raw_path", "vertical_path", "transcript", "ai_score", "ai_json",
     "reason", "updated_at", "extra_clip_url", "approval_message_id", "priority",
-    "job_id", "start_s", "end_s", "series_id", "part", "parts",
+    "job_id", "start_s", "end_s", "series_id", "part", "parts", "channel_name",
 ]
 
 
@@ -101,6 +101,7 @@ class DB:
         "series_id": "TEXT",
         "part": "INTEGER",
         "parts": "INTEGER",
+        "channel_name": "TEXT",
     }
 
     def _migrate(self) -> None:
@@ -170,7 +171,7 @@ class DB:
             "(state IN (?,?) OR (state=? AND reason=?)))",
             (State.AWAITING_APPROVAL.value, State.APPROVED.value, State.RESERVE.value,
              State.DETECTED.value,
-             State.PROCESSING.value, State.FAILED.value, "recortando (sob demanda)"),
+             State.PROCESSING.value, State.FAILED.value, CUTTING_REASON),
         ).fetchall()
         return {int(r["id"]) for r in rows}
 

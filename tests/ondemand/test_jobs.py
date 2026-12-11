@@ -125,6 +125,27 @@ async def test_candidate_credit_uses_handle_or_honest_fallback(db, tmp_path):
     assert (c3.platform, c3.channel) == ("outro", "vimeo.com")
 
 
+async def test_candidate_keeps_channel_display_name_even_without_credit_hint(db, tmp_path):
+    nohandle = VideoMeta("u", "Ep", "El Gato", "youtube", 600.0, False, None, "x", "")
+    r, _, _ = make(db, tmp_path, meta=nohandle)
+    jid = r.enqueue("u", "", None, None)
+    await r.process(db.get_job(jid))
+    [c] = db.job_candidates(jid)
+    assert c.channel == "youtube.com"  # o crédito não inventa um handle
+    assert c.channel_name == "El Gato"  # mas o nome fica para achar o streamer cadastrado
+
+
+async def test_bad_ai_answer_fails_the_job_instead_of_waiting(db, tmp_path):
+    from liveclips.ai.evaluator import AIBadAnswer
+    r, notes, calls = make(db, tmp_path, topics_exc=AIBadAnswer("json quebrado"))
+    jid = r.enqueue("u", "", None, None)
+    await r.process(db.get_job(jid))
+    job = db.get_job(jid)
+    assert job["state"] == "failed"  # não vai para waiting_ai: repetir daria o mesmo erro
+    assert not db.jobs_in(["waiting_ai"])
+    assert notes.finished[-1][1] is False and "resposta" in notes.finished[-1][2]
+
+
 async def test_steps_are_cached_between_runs(db, tmp_path):
     r, notes, calls = make(db, tmp_path, topics_exc=AIUnavailable("429"))
     jid = r.enqueue("u", "", None, None)

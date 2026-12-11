@@ -7,6 +7,11 @@ from enum import StrEnum
 from .timeutil import utcnow
 
 
+# Motivo que marca o corte do sob demanda ainda sendo recortado (estado FAILED provisório).
+# Mora aqui porque o db e o runner precisam do mesmo texto.
+CUTTING_REASON = "recortando (sob demanda)"
+
+
 class State(StrEnum):
     DETECTED = "detected"
     PROCESSING = "processing"
@@ -59,3 +64,4 @@ class Candidate:
     series_id: str | None = None  # partes de um mesmo assunto compartilham o id
     part: int | None = None  # 1, 2, 3…
     parts: int | None = None  # total de partes da série
+    channel_name: str | None = None  # nome do canal no vídeo; `channel` é só o crédito

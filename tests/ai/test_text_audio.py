@@ -38,3 +38,20 @@ async def test_audio_without_key_or_with_error_is_unavailable(tmp_path):
     with pytest.raises(AIUnavailable):
         await ask_audio_json(load_settings({"GEMINI_API_KEY": "k"}), Path("a.mp3"), "p", Out,
                              gemini=boom)
+
+
+async def test_audio_bad_json_is_bad_answer_not_unavailable(tmp_path):
+    from liveclips.ai.evaluator import AIBadAnswer
+
+    async def garbage(cfg, path, prompt, model_cls):
+        return "isso não é json"
+
+    cfg = load_settings({"GEMINI_API_KEY": "k"})
+    with pytest.raises(AIBadAnswer):
+        await ask_audio_json(cfg, Path("a.mp3"), "p", Out, gemini=garbage)
+
+    async def empty(cfg, path, prompt, model_cls):
+        return None  # resp.text vazio
+
+    with pytest.raises(AIBadAnswer):
+        await ask_audio_json(cfg, Path("a.mp3"), "p", Out, gemini=empty)

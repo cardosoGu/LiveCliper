@@ -136,11 +136,11 @@ def test_jobs_queue(db):
 
 def test_protected_media_ids_covers_waiting_ondemand_cuts(db):
     from factories import make_candidate
-    from liveclips.core.models import State
+    from liveclips.core.models import CUTTING_REASON, State
     ids = {}
     for name, state, reason in [("det", State.DETECTED, None),
                                 ("proc", State.PROCESSING, None),
-                                ("cut", State.FAILED, "recortando (sob demanda)"),
+                                ("cut", State.FAILED, CUTTING_REASON),
                                 ("bad", State.FAILED, "outro erro"),
                                 ("rej", State.REJECTED_AI, "nota")]:
         c = make_candidate(clip_id=f"ondemand:{name}", source="ondemand", state=state,
@@ -237,3 +237,26 @@ def test_reserve_media_is_protected_and_old_reserve_expires(db):
     assert db.expire_reserve(utcnow() + timedelta(seconds=1)) == 1
     got = db.get(cid)
     assert got.state is State.DISCARDED and got.reason == "reserva expirada"
+
+
+def test_old_database_without_channel_name_is_migrated(tmp_path):
+    import sqlite3
+    from liveclips.core.db import DB, SCHEMA
+    path = tmp_path / "old.db"
+    old = SCHEMA.replace(", channel_name TEXT", "")
+    assert old != SCHEMA
+    conn = sqlite3.connect(path)
+    conn.executescript(old)
+    conn.execute(
+        "INSERT INTO candidates (platform,source,clip_id,clip_url,channel,created_at,duration,"
+        "title,viewers,view_count,spike_score,rank,state,updated_at) VALUES "
+        "('twitch','ondemand','x','u','c','2026-01-01T00:00:00+00:00',1,'t',0,0,0,0,'detected',"
+        "'2026-01-01T00:00:00+00:00')")
+    conn.commit()
+    conn.close()
+    db = DB(str(path))
+    [c] = db.by_state(State.DETECTED)
+    assert c.channel_name is None  # linha antiga continua igual a antes
+    c.channel_name = "El Gato"
+    db.update(c)
+    assert db.get(c.id).channel_name == "El Gato"

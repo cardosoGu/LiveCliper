@@ -112,7 +112,8 @@ class Pipeline:
                 for x in group:
                     self._set(x, State.FAILED, "trecho sumiu antes da avaliação")
                 return
-            meta = {"platform": c.platform, "channel": c.channel, "viewers": c.viewers,
+            meta = {"platform": c.platform, "channel": c.channel,
+                    "channel_name": c.channel_name, "viewers": c.viewers,
                     "source": c.source, "language": None,
                     "transcript": " … ".join(x.transcript for x in group)}
             if c.series_id:

@@ -12,10 +12,10 @@ from typing import Any, Awaitable, Callable, Protocol
 
 import numpy as np
 
-from ..ai.evaluator import AIUnavailable
+from ..ai.evaluator import AIBadAnswer, AIUnavailable
 from ..ai.streamers import streamer_block
 from ..control.runtime import RuntimeSettings
-from ..core.models import Candidate, State
+from ..core.models import CUTTING_REASON, Candidate, State
 from ..core.timeutil import parse_iso, utcnow
 from ..processing.ffmpeg import probe_dimensions
 from ..processing.subtitles import build_cues, cues_to_ass
@@ -28,7 +28,6 @@ from .topics import Topic, choose_topics
 
 log = logging.getLogger(__name__)
 
-CUTTING_REASON = "recortando (sob demanda)"
 RESERVE_DAYS = 7
 FINAL_JOB_STATES = {"done", "failed", "cancelled", "cancelling"}
 DONE_STATES = {State.AWAITING_APPROVAL, State.APPROVED, State.PUBLISHED, State.DISCARDED}
@@ -209,6 +208,11 @@ class OnDemandRunner:
             return
         except JobFailed as e:
             await self._finish(job, False, str(e), "failed")
+            return
+        except AIBadAnswer as e:  # esperar não adianta: a IA responderia igual
+            log.warning("job %s: resposta inválida da IA: %s", jid, e)
+            await self._finish(job, False, "a IA devolveu uma resposta que não consegui "
+                               "entender; envie o link de novo para tentar outra vez", "failed")
             return
         except Exception as e:
             log.exception("job %s falhou", jid)
@@ -426,7 +430,7 @@ class OnDemandRunner:
                          channel=channel, created_at=self.now_fn(), duration=e - s,
                          title=meta.title, rank=1000.0, state=State.FAILED,
                          reason=CUTTING_REASON, job_id=job["id"], start_s=source.start + s,
-                         end_s=source.start + e)
+                         end_s=source.start + e, channel_name=meta.channel or None)
 
     async def _finish_cut(self, job, source, transcript, c, s, e, release: bool = True) -> None:
         """Baixa o trecho, gera legenda/transcrição e (se `release`) libera para o pipeline."""
