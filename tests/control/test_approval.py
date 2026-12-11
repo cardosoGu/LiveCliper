@@ -727,3 +727,35 @@ async def test_record_line_for_a_scheduled_youtube_post(db, tmp_path):
     await desk.on_status(got)
     text = str(t.record_edits[-1][2].fields)
     assert "🕒 agendado para 12/12 18:00" in text and "https://youtube.com/shorts/yid" in text
+
+
+async def test_approve_with_schedule_saves_publish_at_and_says_so(db, tmp_path):
+    from datetime import datetime, timezone
+    desk, t, _ = make_desk(db, tmp_path)
+    c = awaiting(db)
+    await desk.tick()
+    at = datetime(2026, 12, 12, 21, 0, tzinfo=timezone.utc)
+    msg = await desk.handle("approve", c.id, schedule=at)
+    assert db.get(c.id).publish_at == at
+    assert msg == "✅ Aprovado: YouTube agendado para 12/12 18:00; as outras plataformas saem agora."
+    assert "agendado para 12/12 18:00" in str(t.records[0][1].fields)
+
+
+async def test_series_approve_with_schedule_sets_every_part(db, tmp_path):
+    from datetime import datetime, timezone
+    desk, t, _ = make_desk(db, tmp_path)
+    for n in (1, 2):
+        awaiting(db, clip_id=f"p{n}", series_id="s1", part=n, parts=2)
+    await desk.tick()
+    at = datetime(2026, 12, 12, 21, 0, tzinfo=timezone.utc)
+    await desk.handle("approve", db.series_parts("s1")[0].id, schedule=at)
+    assert {p.publish_at for p in db.series_parts("s1")} == {at}
+
+
+async def test_discard_ignores_schedule(db, tmp_path):
+    from datetime import datetime, timezone
+    desk, t, _ = make_desk(db, tmp_path)
+    c = awaiting(db)
+    await desk.tick()
+    await desk.handle("discard", c.id, schedule=datetime(2026, 12, 12, 21, 0, tzinfo=timezone.utc))
+    assert db.get(c.id).publish_at is None

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import shutil
+from datetime import datetime
 from pathlib import Path
 from typing import Awaitable, Callable, Protocol
 
@@ -221,7 +222,8 @@ class ApprovalDesk:
         return "\n".join(lines)
 
     # --- ações ------------------------------------------------------------
-    async def handle(self, action: str, candidate_id: int, note: str = "") -> str:
+    async def handle(self, action: str, candidate_id: int, note: str = "",
+                     schedule: datetime | None = None) -> str:
         c = self.db.get(candidate_id)
         if c is None:
             return "Clipe não encontrado."
@@ -249,8 +251,12 @@ class ApprovalDesk:
             for p in group:
                 p.state = State.APPROVED
                 p.reason = None  # daqui em diante, reason guarda falhas de publicação
+                p.publish_at = schedule  # a série inteira leva o mesmo horário
                 self.db.update(p)
             await self._move_to_record(group, "aprovados")
+            if schedule is not None:
+                return (f"✅ Aprovado: YouTube agendado para {fmt_local(schedule)}; "
+                        "as outras plataformas saem agora.")
             return "✅ Aprovado: entrou na fila."
         if action == "discard":
             for p in group:

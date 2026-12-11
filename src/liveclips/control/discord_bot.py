@@ -12,12 +12,14 @@ from discord import app_commands
 from ..ai.verdict import Verdict
 from ..core.db import DB
 from ..core.models import State
+from ..core.timeutil import utcnow
 from .approval import ApprovalDesk, approval_custom_id, parse_custom_id
 from .channels import ensure_channels
 from .embeds import EmbedData, thread_status
 from .job_log import RESERVE_JOB_PREFIX
 from .monitor import EMBED_TIMEOUT, Monitor
 from .panel import PLATFORM_LABEL as PANEL_LABEL, SCORE_OPTIONS, TOP_OPTIONS, Panel, PanelState
+from .schedule import HINT as SCHEDULE_HINT, ScheduleError, parse_schedule
 from .streamers import StreamerDesk
 
 log = logging.getLogger(__name__)
@@ -444,6 +446,9 @@ class DiscordBot:
             if action == "discard":
                 await interaction.response.send_modal(DiscardModal(self.desk, cid))
                 return
+            if action == "approve":
+                await interaction.response.send_modal(ApproveModal(self.desk, cid))
+                return
             await interaction.response.defer(ephemeral=True, thinking=True)
             try:
                 result = await self.desk.handle(action, cid)
@@ -592,6 +597,37 @@ class DiscardModal(discord.ui.Modal, title="Descartar clipe"):
         except Exception as e:
             log.exception("descartar o clipe %s falhou", self.candidate_id)
             msg = f"Erro ao descartar: {e}"
+        await interaction.followup.send(msg[:2000], ephemeral=True)
+
+
+class ApproveModal(discord.ui.Modal, title="Aprovar clipe"):
+    """Horário opcional: o YouTube agenda; as outras plataformas saem na hora."""
+
+    def __init__(self, desk: ApprovalDesk, candidate_id: int):
+        super().__init__(timeout=600)
+        self.desk = desk
+        self.candidate_id = candidate_id
+        self.when = discord.ui.TextInput(
+            label="Horário no YouTube (vazio = agora)",
+            placeholder="ex.: 21:30 · amanhã 18:00 · 12/12 18:00",
+            max_length=40, required=False)
+        self.add_item(self.when)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True)
+        try:
+            schedule = parse_schedule(str(self.when.value), utcnow())
+        except ScheduleError as e:
+            await interaction.followup.send(str(e)[:2000], ephemeral=True)
+            return
+        except (ValueError, OverflowError):  # datas extremas ("31/12/9999") não vazam
+            await interaction.followup.send(SCHEDULE_HINT, ephemeral=True)
+            return
+        try:
+            msg = await self.desk.handle("approve", self.candidate_id, schedule=schedule)
+        except Exception as e:
+            log.exception("aprovar o clipe %s falhou", self.candidate_id)
+            msg = f"Erro ao aprovar: {e}"
         await interaction.followup.send(msg[:2000], ephemeral=True)
 
 
