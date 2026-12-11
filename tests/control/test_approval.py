@@ -16,6 +16,20 @@ class FakeTransport:
     def __init__(self):
         self.posts = []
         self.edits = []
+        self.deleted = []
+        self.records = []
+        self.record_edits = []
+
+    async def delete_card(self, message_id):
+        self.deleted.append(message_id)
+
+    async def post_record(self, channel, embed, candidate_id, retry=(), delete_button=False):
+        self.records.append((channel, embed, candidate_id, retry, delete_button))
+        return 2000 + len(self.records)
+
+    async def edit_record(self, channel, message_id, embed, candidate_id, retry=(),
+                          delete_button=False):
+        self.record_edits.append((channel, message_id, embed, candidate_id, retry, delete_button))
 
     async def post(self, text, video, link, candidate_id, buttons):
         self.posts.append((candidate_id, text, video, link, buttons))
@@ -119,8 +133,9 @@ async def test_approve_and_discard(db, tmp_path):
     fb = {r["candidate_id"]: r for r in db.recent_feedback("aprovado", 10)}
     assert set(fb) == {a.id} and fb[a.id]["title"] == V.title
     assert [r["candidate_id"] for r in db.recent_feedback("descartado", 10)] == [d.id]
-    # o card some com os botões depois da decisão
-    assert any(e[1] == a.id and e[3] is False and "aprovado" in e[2] for e in t.edits)
+    # o card sai do #para-aprovar e a decisão vira registro
+    assert len(t.deleted) == 2
+    assert {r[0] for r in t.records} == {"aprovados", "reprovados"}
 
 
 async def test_edit_rerenders_with_new_title(db, tmp_path):
@@ -149,8 +164,10 @@ async def test_status_after_publication_lists_platforms(db, tmp_path):
     got.state = State.PUBLISHED
     db.update(got)
     await desk.on_status(got)
-    text = t.edits[-1][2]
+    text = desk.status_line(db.get(c.id))
     assert "Reels ✅ https://ig/p/1" in text and "TikTok 📥 rascunho" in text
+    fields = str(t.record_edits[-1][2].fields)
+    assert "https://ig/p/1" in fields and "caixa de entrada" in fields
 
 
 async def test_one_broken_card_does_not_block_the_others(db, tmp_path):
@@ -199,8 +216,8 @@ async def test_failed_platform_gets_retry_button(db, tmp_path):
     got.state, got.reason = State.PUBLISHED, "tiktok: token vencido"
     db.update(got)
     await desk.on_status(got)
-    msg_id, cid, text, buttons, retry_btns = t.edits[-1]
-    assert "TikTok ❌ token vencido" in text and retry_btns == ("tiktok",)
+    _, _, embed, cid, retry_btns, _ = t.record_edits[-1]
+    assert "TikTok: token vencido" in str(embed.fields) and retry_btns == ("tiktok",)
     assert desk.failed_platforms(got) == ["tiktok"]
     assert await desk.handle("retry-tiktok", c.id) == "🔁 reenviado"
     assert calls == [(c.id, "tiktok")]
@@ -320,7 +337,7 @@ async def test_series_approve_applies_to_all(db, tmp_path):
     await desk.tick()
     await desk.handle("approve", p1.id)
     assert db.get(p1.id).state is State.APPROVED and db.get(p2.id).state is State.APPROVED
-    assert {e[1] for e in t.edits} == {p1.id, p2.id}
+    assert len(t.deleted) == 2 and len(t.records) == 1
 
 
 async def test_series_discard_applies_to_all(db, tmp_path):
@@ -330,6 +347,7 @@ async def test_series_discard_applies_to_all(db, tmp_path):
     await desk.handle("discard", p2.id)
     assert db.get(p1.id).state is State.DISCARDED and db.get(p2.id).state is State.DISCARDED
     assert not (tmp_path / str(p1.id)).exists() and not (tmp_path / str(p2.id)).exists()
+    assert len(t.deleted) == 2 and [r[0] for r in t.records] == ["reprovados"]
 
 
 async def test_series_edit_resets_all_and_reposts(db, tmp_path):
@@ -481,3 +499,139 @@ async def test_job_ready_failure_does_not_break_the_tick(db, tmp_path):
     jid = db.create_job("u", "", None, None)
     awaiting(db, clip_id="a", job_id=jid)
     assert await desk.tick() == 1
+
+
+# --- registros em #aprovados / #reprovados -----------------------------------
+async def test_approve_removes_the_card_and_posts_a_record(db, tmp_path):
+    desk, t, _ = make_desk(db, tmp_path)
+    c = awaiting(db)
+    await desk.tick()
+    card = db.get(c.id).approval_message_id
+    assert await desk.handle("approve", c.id) == "✅ Aprovado: entrou na fila."
+    assert t.deleted == [card]
+    [(channel, embed, cid, retry, delete)] = t.records
+    assert channel == "aprovados" and cid == c.id and embed.title.startswith("✅")
+    got = db.get(c.id)
+    assert got.record_message_id == 2001 and got.approval_message_id is None
+
+
+async def test_discard_posts_a_record_with_the_reason(db, tmp_path):
+    desk, t, _ = make_desk(db, tmp_path)
+    c = awaiting(db)
+    await desk.tick()
+    await desk.handle("discard", c.id, note="precisa de contexto")
+    [(channel, embed, *_)] = t.records
+    assert channel == "reprovados"
+    assert "precisa de contexto" in str(embed.fields)
+    assert t.deleted and db.get(c.id).record_message_id == 2001
+
+
+async def test_discard_without_reason_says_so(db, tmp_path):
+    desk, t, _ = make_desk(db, tmp_path)
+    c = awaiting(db)
+    await desk.tick()
+    await desk.handle("discard", c.id)
+    assert "sem motivo informado" in str(t.records[0][1].fields)
+
+
+async def test_series_approve_makes_one_record_and_deletes_every_card(db, tmp_path):
+    desk, t, _ = make_desk(db, tmp_path)
+    sid = "s1"
+    for n in (1, 2):
+        awaiting(db, clip_id=f"p{n}", series_id=sid, part=n, parts=2)
+    await desk.tick()
+    ids = [p.approval_message_id for p in db.series_parts(sid)]
+    await desk.handle("approve", db.series_parts(sid)[0].id)
+    assert sorted(t.deleted) == sorted(ids) and len(t.records) == 1
+    assert {p.record_message_id for p in db.series_parts(sid)} == {2001}
+
+
+async def test_publication_status_edits_the_record(db, tmp_path):
+    desk, t, _ = make_desk(db, tmp_path)
+    c = awaiting(db)
+    await desk.tick()
+    await desk.handle("approve", c.id)
+    got = db.get(c.id)
+    got.state = State.PUBLISHED
+    db.update(got)
+    db.record_publication(c.id, "instagram", "m1", "https://ig/m1", got.created_at)
+    await desk.on_status(got)
+    [(channel, mid, embed, cid, retry, delete)] = t.record_edits
+    assert channel == "aprovados" and mid == 2001 and delete is True
+    assert "https://ig/m1" in str(embed.fields) and retry == ()
+
+
+async def test_failed_platform_gets_retry_button_on_the_record(db, tmp_path):
+    desk, t, _ = make_desk(db, tmp_path)
+    c = awaiting(db)
+    await desk.tick()
+    await desk.handle("approve", c.id)
+    got = db.get(c.id)
+    got.state, got.reason = State.PUBLISHED, "tiktok: erro"
+    db.update(got)
+    db.record_publication(c.id, "instagram", "m1", "https://ig/m1", got.created_at)
+    await desk.on_status(got)
+    assert t.record_edits[-1][4] == ("tiktok",)
+    assert "TikTok" in str(t.record_edits[-1][2].fields)
+
+
+async def test_discord_failure_does_not_undo_the_decision(db, tmp_path):
+    desk, t, _ = make_desk(db, tmp_path)
+    c = awaiting(db)
+    await desk.tick()
+
+    async def boom(*a, **k):
+        raise RuntimeError("Discord fora")
+
+    t.post_record = boom
+    assert "Aprovado" in await desk.handle("approve", c.id)
+    assert db.get(c.id).state is State.APPROVED
+    assert t.deleted == [] and db.get(c.id).approval_message_id is not None
+
+
+async def test_record_not_posted_keeps_the_card(db, tmp_path):
+    desk, t, _ = make_desk(db, tmp_path)
+    c = awaiting(db)
+    await desk.tick()
+
+    async def lost(*a, **k):
+        return 0
+
+    t.post_record = lost
+    await desk.handle("approve", c.id)
+    got = db.get(c.id)
+    assert t.deleted == [] and got.approval_message_id == 1001 and got.record_message_id is None
+
+
+async def test_double_click_on_approve_posts_one_record(db, tmp_path):
+    import asyncio
+    desk, t, _ = make_desk(db, tmp_path)
+    c = awaiting(db)
+    await desk.tick()
+    r = await asyncio.gather(desk.handle("approve", c.id), desk.handle("approve", c.id))
+    assert sorted(x.startswith("✅") for x in r) == [False, True]
+    assert len(t.records) == 1 and len(t.deleted) == 1
+
+
+async def test_old_card_without_record_is_still_edited_in_place(db, tmp_path):
+    desk, t, _ = make_desk(db, tmp_path)
+    c = awaiting(db)
+    await desk.tick()
+    got = db.get(c.id)
+    got.state = State.PUBLISHED
+    db.update(got)
+    await desk.on_status(got)
+    assert t.edits and not t.record_edits
+
+
+async def test_series_record_edited_once_from_part_one_only(db, tmp_path):
+    desk, t, _ = make_desk(db, tmp_path)
+    p1, p2 = series(db)
+    await desk.tick()
+    await desk.handle("approve", p1.id)
+    for p in (p1, p2):
+        g = db.get(p.id)
+        g.state = State.PUBLISHED
+        db.update(g)
+        await desk.on_status(g)
+    assert len(t.record_edits) == 1

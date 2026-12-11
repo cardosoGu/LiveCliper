@@ -13,6 +13,7 @@ from ..core.db import DB
 from ..core.models import Candidate, State
 from ..core.timeutil import utcnow
 from ..ondemand.topics import fmt_time
+from .embeds import approved_record, rejected_record
 from .runtime import RuntimeSettings
 
 log = logging.getLogger(__name__)
@@ -248,8 +249,7 @@ class ApprovalDesk:
                 p.state = State.APPROVED
                 p.reason = None  # daqui em diante, reason guarda falhas de publicação
                 self.db.update(p)
-            for p in group:
-                await self.on_status(p)
+            await self._move_to_record(group, "aprovados")
             return "✅ Aprovado: entrou na fila."
         if action == "discard":
             for p in group:
@@ -258,8 +258,7 @@ class ApprovalDesk:
                 self._delete_media(p)
                 p.raw_path = p.vertical_path = None
                 self.db.update(p)
-            for p in group:
-                await self.on_status(p)
+            await self._move_to_record(group, "reprovados", note)
             return "❌ Descartado."
         return "Ação desconhecida."
 
@@ -318,8 +317,73 @@ class ApprovalDesk:
                 return
 
     # --- status depois da decisão -----------------------------------------
+    def _origin(self, c: Candidate) -> str:
+        return f"🔗 {c.title[:80]} · {fmt_time(c.start_s or 0)}"
+
+    def _publication_lines(self, c: Candidate) -> list[str]:
+        lines = []
+        for p in self.db.publications_for(c.id):
+            label = PLATFORM_LABEL.get(p["platform"], p["platform"])
+            if p["url"]:
+                lines.append(f"{label} ✅ {p['url']}")
+            elif p["platform"] == "tiktok":
+                lines.append(f"{label} 📥 caixa de entrada do app (finalize lá)")
+            else:
+                lines.append(f"{label} 🔒 enviado (privado)")
+        return lines
+
+    def _failures(self, c: Candidate) -> str:
+        names = self.failed_platforms(c)
+        if not names:  # ainda não publicado: mostra a última falha, se houver
+            return c.reason or ""
+        parts = []
+        for name in names:
+            err = next((e for e in (c.reason or "").split("; ") if e.startswith(f"{name}:")), "")
+            parts.append(f"{PLATFORM_LABEL.get(name, name)}: {err.removeprefix(f'{name}:').strip()}")
+        return "; ".join(parts)
+
+    async def _move_to_record(self, group: list[Candidate], channel: str, note: str = "") -> None:
+        """Posta o registro no canal de destino e só então apaga o(s) card(s) do
+        #para-aprovar (nunca perde o clipe se o Discord falhar). Falha de Discord nunca
+        desfaz a decisão: vira aviso no log e o card antigo fica."""
+        first = group[0]
+        try:
+            verdict = Verdict.model_validate_json(first.ai_json)
+            origin = self._origin(first)
+            if channel == "aprovados":
+                embed = approved_record(first, verdict, [], origin)
+            else:
+                embed = rejected_record(first, verdict, note, origin)
+            old = [p.approval_message_id for p in group if p.approval_message_id]
+            record_id = await self.transport.post_record(channel, embed, first.id)
+            if not record_id:
+                log.warning("registro do clipe %s não postado em #%s: card mantido",
+                            first.id, channel)
+                return
+            for p in group:
+                p.record_message_id = record_id
+                p.approval_message_id = None
+                self.db.update(p)
+            for mid in old:
+                try:
+                    await self.transport.delete_card(mid)
+                except Exception as e:
+                    log.warning("card %s não apagado: %s", mid, e)
+        except Exception as e:
+            log.warning("registro do clipe %s não postado: %s", first.id, e)
+
     async def on_status(self, c: Candidate) -> None:
         c = self.db.get(c.id) or c
+        if c.record_message_id:
+            if c.series_id and c.part not in (None, 1):
+                return  # a série tem um registro só, editado pela Parte 1
+            verdict = Verdict.model_validate_json(c.ai_json)
+            lines = self._publication_lines(c) if c.state is State.PUBLISHED else []
+            embed = approved_record(c, verdict, lines, self._origin(c), self._failures(c))
+            await self.transport.edit_record("aprovados", c.record_message_id, embed, c.id,
+                                             tuple(self.failed_platforms(c)),
+                                             delete_button=bool(lines))
+            return
         if not c.approval_message_id:
             return
         verdict = Verdict.model_validate_json(c.ai_json)
