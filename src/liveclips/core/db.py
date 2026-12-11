@@ -109,6 +109,10 @@ class DB:
         for name, decl in self._NEW_COLUMNS.items():
             if name not in cols:
                 self.conn.execute(f"ALTER TABLE candidates ADD COLUMN {name} {decl}")
+        fcols = {r[1] for r in self.conn.execute("PRAGMA table_info(feedback)")}
+        if "channel_name" not in fcols:
+            self.conn.execute(
+                "ALTER TABLE feedback ADD COLUMN channel_name TEXT NOT NULL DEFAULT ''")
         self.conn.execute("CREATE INDEX IF NOT EXISTS idx_cand_job ON candidates(job_id)")
         self.conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_cand_series ON candidates(series_id)")
@@ -265,13 +269,29 @@ class DB:
     # --- gosto do admin (✅/❌ viram exemplos para a IA) ---------------------
     def record_feedback(self, candidate_id: int, decision: str, title: str,
                         ai_score: float | None, ai_reason: str, transcript: str,
-                        note: str = "") -> None:
+                        note: str = "", channel_name: str = "") -> None:
         self.conn.execute(
             "INSERT INTO feedback (candidate_id, decision, title, ai_score, ai_reason,"
-            " transcript, note, created_at) VALUES (?,?,?,?,?,?,?,?)",
+            " transcript, note, created_at, channel_name) VALUES (?,?,?,?,?,?,?,?,?)",
             (candidate_id, decision, title, ai_score, ai_reason or "", transcript or "",
-             note or "", utcnow().isoformat()))
+             note or "", utcnow().isoformat(), channel_name or ""))
         self.conn.commit()
+
+    def feedback_counts(self) -> tuple[int, int]:
+        """(aprovados, descartados) até agora."""
+        rows = dict(self.conn.execute(
+            "SELECT decision, COUNT(*) FROM feedback GROUP BY decision").fetchall())
+        return rows.get("aprovado", 0), rows.get("descartado", 0)
+
+    def latest_feedback(self, limit: int = 40) -> list[dict]:
+        """Decisões mais recentes (as últimas `limit`), em ordem cronológica."""
+        rows = self.conn.execute(
+            "SELECT * FROM (SELECT * FROM feedback ORDER BY id DESC LIMIT ?) ORDER BY id",
+            (limit,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def last_feedback_id(self) -> int:
+        return self.conn.execute("SELECT COALESCE(MAX(id), 0) FROM feedback").fetchone()[0]
 
     def recent_feedback(self, decision: str, limit: int) -> list[dict]:
         """Os mais recentes primeiro; com motivo do admin antes dos sem motivo."""

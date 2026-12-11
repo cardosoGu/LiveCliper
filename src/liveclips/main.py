@@ -13,6 +13,7 @@ from .control.monitor import LogTransport, Monitor
 from .control.panel import Panel
 from .control.runtime import RuntimeSettings
 from .core.config import Settings, load_settings
+from .ai.taste_profile import refresh_profile
 from .core.db import DB
 from .core.timeutil import local_day, local_midnight_utc, utcnow
 from .core.supervisor import supervise
@@ -102,7 +103,8 @@ async def amain() -> None:
         desk = ApprovalDesk(db, runtime, approval_transport, scheduler.ensure_rendered,
                             make_preview, media_server.expose,
                             [p.name for p in publishers], cfg.discord_upload_limit_mb,
-                            retry=scheduler.publish_to)
+                            retry=scheduler.publish_to,
+                            on_learned=lambda: refresh_profile(cfg, db))
         scheduler.on_status = desk.on_status
         if bot is not None:
             bot.attach_desk(desk)

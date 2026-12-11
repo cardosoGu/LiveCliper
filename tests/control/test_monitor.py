@@ -148,3 +148,11 @@ def test_platform_command_turns_platforms_on_and_off(db):
     assert "Uso:" in m.handle_command("plataforma", "orkut on")
     status = m.status_text()
     assert "Plataformas: nenhuma ligada" in status and "ensaio" not in status
+
+
+def test_gosto_commands(db):
+    m, _, _ = make_monitor(db)
+    assert "Ainda sem perfil" in m.handle_command("gosto")
+    assert "Uso:" in m.handle_command("gosto_editar")
+    m.handle_command("gosto_editar", "APROVA: reação forte")
+    assert "APROVA: reação forte" in m.handle_command("gosto")

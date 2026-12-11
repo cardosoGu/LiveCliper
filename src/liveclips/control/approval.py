@@ -59,8 +59,11 @@ class ApprovalDesk:
                  expose: Callable[[str], Awaitable[str]],
                  platform_names: list[str], upload_limit_mb: float = 10.0,
                  now_fn: Callable = utcnow,
-                 retry: Callable[[Candidate, str], Awaitable[str]] | None = None):
+                 retry: Callable[[Candidate, str], Awaitable[str]] | None = None,
+                 on_learned: Callable[[], Awaitable[object]] | None = None):
         self.db = db
+        self.on_learned = on_learned  # chamado em segundo plano depois de cada ✅/❌
+        self._bg: set[asyncio.Task] = set()
         self.runtime = runtime
         self.transport = transport
         self.render = render
@@ -226,7 +229,11 @@ class ApprovalDesk:
             parts = self._group(c) if c.series_id else [c]
             transcript = " … ".join(p.transcript or "" for p in parts)
             self.db.record_feedback(c.id, decision, v.title, c.ai_score, v.reason,
-                                    transcript, note)
+                                    transcript, note, c.channel_name or "")
+            if self.on_learned is not None:
+                task = asyncio.ensure_future(self.on_learned())
+                self._bg.add(task)
+                task.add_done_callback(self._bg.discard)
         except Exception as e:  # aprender nunca pode travar a decisão
             log.warning("guardar a decisão do clipe %s falhou: %s", c.id, e)
 

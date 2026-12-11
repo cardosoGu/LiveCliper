@@ -1,3 +1,5 @@
+import asyncio
+
 from datetime import timedelta
 from pathlib import Path
 
@@ -411,3 +413,31 @@ async def test_discard_with_reason_is_saved_for_the_ai(db, tmp_path):
     assert db.get(c.id).reason == "descartado no Discord: sem desfecho"
     (row,) = db.recent_feedback("descartado", 10)
     assert row["note"] == "sem desfecho" and row["ai_score"] == 7.5
+
+
+async def test_decision_triggers_profile_refresh_in_background(db, tmp_path):
+    desk, _, _ = make_desk(db, tmp_path)
+    calls = []
+
+    async def learned():
+        calls.append(db.recent_feedback("aprovado", 5))
+
+    desk.on_learned = learned
+    c = awaiting(db, channel_name="EL GATO")
+    await desk.tick()
+    await desk.handle("approve", c.id)
+    await asyncio.gather(*desk._bg)
+    assert len(calls) == 1 and calls[0][0]["channel_name"] == "EL GATO"
+
+
+async def test_failing_profile_refresh_never_blocks_the_decision(db, tmp_path):
+    desk, _, _ = make_desk(db, tmp_path)
+
+    async def boom():
+        raise RuntimeError("x")
+
+    desk.on_learned = boom
+    c = awaiting(db)
+    await desk.tick()
+    assert "Aprovado" in await desk.handle("approve", c.id)
+    await asyncio.gather(*desk._bg, return_exceptions=True)
