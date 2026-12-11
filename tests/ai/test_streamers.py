@@ -65,7 +65,7 @@ def test_block_is_empty_without_registration_or_without_fields(db):
 def test_block_is_capped(db):
     db.add_streamer(name="Longo", handles="longo", humor="a" * 5000)
     assert len(streamer_block(db, "longo")) <= BLOCK_CAP
-    assert "a" * 700 in streamer_block(db, "longo")  # a descrição inteira cabe (700)
+    assert "a" * 2000 in streamer_block(db, "longo")  # a descrição inteira cabe (2000)
 
 
 def test_block_matches_the_registered_name_even_without_handles(db):

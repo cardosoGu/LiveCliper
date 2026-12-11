@@ -523,8 +523,8 @@ class StreamerModal(discord.ui.Modal, title="Streamer"):
             default=desk.handles_text(s)[:400] if s else "", style=para, max_length=400,
             required=False)
         self.humor_in = discord.ui.TextInput(
-            label="O que gera os cortes nesse canal", default=s.get("humor", "")[:700],
-            style=para, max_length=700, required=False)
+            label="O que gera os cortes nesse canal", default=s.get("humor", "")[:2000],
+            style=para, max_length=2000, required=False)
         for item in (self.name_in, self.handles_in, self.humor_in):
             self.add_item(item)
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 from ..ai.streamers import channel_key
 from ..core.db import DB
 
-LIMITS = {"name": 80, "humor": 700}  # "humor" guarda a descrição do que gera os cortes
+LIMITS = {"name": 80, "humor": 2000}  # "humor" guarda a descrição do que gera os cortes
 
 
 class StreamerDesk:

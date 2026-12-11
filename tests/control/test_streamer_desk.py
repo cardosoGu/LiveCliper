@@ -103,4 +103,4 @@ def test_name_collision_between_streamers_is_refused(db):
 def test_description_is_stored_and_capped(db):
     desk = StreamerDesk(db)
     desk.save("El Gato", "@elgato", "a" * 5000)
-    assert len(db.list_streamers()[0]["humor"]) == 700
+    assert len(db.list_streamers()[0]["humor"]) == 2000
