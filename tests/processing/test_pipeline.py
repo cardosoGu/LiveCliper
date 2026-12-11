@@ -268,3 +268,50 @@ async def test_pipeline_passes_channel_display_name_to_the_evaluator(db, tmp_pat
     p.evaluator.evaluate = spy
     await p.tick()
     assert seen["channel"] == "youtube.com" and seen["channel_name"] == "El Gato"
+
+
+async def test_ai_down_and_back_are_announced_once_each(db, tmp_path):
+    p, c = make_pipeline(db, tmp_path, AIUnavailable("429 RESOURCE_EXHAUSTED nas 5 chaves"))
+    sent = []
+
+    async def notice(level, title, text):
+        sent.append((level, title, text))
+
+    p.notice = notice
+    await p.tick()
+    await p.tick()  # tentou de novo e continua fora: não repete
+    assert [s[0] for s in sent] == ["error"]
+    assert "RESOURCE_EXHAUSTED" in sent[0][2] and "1 corte" in sent[0][2]
+    p.evaluator.result = verdict(8.0)
+    await p.tick()
+    assert [s[0] for s in sent] == ["error", "ok"] and "voltou" in sent[1][1]
+    await p.tick()
+    assert len(sent) == 2
+
+
+async def test_idle_tick_does_not_announce_that_the_ai_is_back(db, tmp_path):
+    p, c = make_pipeline(db, tmp_path, AIUnavailable("fora"))
+    sent = []
+
+    async def notice(level, title, text):
+        sent.append(level)
+
+    p.notice = notice
+    await p.tick()
+    p.evaluator.result = verdict(8.0)
+    # esvazia a fila: não há nada para avaliar
+    c2 = db.get(c.id)
+    c2.state = State.REJECTED_AI
+    db.update(c2)
+    await p.tick()
+    assert sent == ["error"]  # sem avaliação real não dá para dizer que voltou
+
+
+async def test_notice_failure_does_not_break_the_tick(db, tmp_path):
+    p, c = make_pipeline(db, tmp_path, AIUnavailable("fora"))
+
+    async def boom(level, title, text):
+        raise RuntimeError("Discord fora")
+
+    p.notice = boom
+    assert await p.tick() == 1

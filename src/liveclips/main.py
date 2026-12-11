@@ -81,6 +81,7 @@ async def amain() -> None:
             bot.attach(monitor)
 
         pipeline = Pipeline(db, cfg, Evaluator(cfg, db), media_dir, runtime=runtime)
+        pipeline.notice = monitor.notice
         if bot is not None:
             from .control.discord_bot import DiscordJobNotifier
             from .control.job_log import CompositeJobNotifier, JobLogNotifier
