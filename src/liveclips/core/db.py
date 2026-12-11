@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS candidates (
   view_count INTEGER NOT NULL, spike_score REAL NOT NULL, rank REAL NOT NULL,
   state TEXT NOT NULL, raw_path TEXT, vertical_path TEXT, transcript TEXT,
   ai_score REAL, ai_json TEXT, reason TEXT, updated_at TEXT NOT NULL,
-  extra_clip_url TEXT, approval_message_id INTEGER, priority INTEGER NOT NULL DEFAULT 0,
+  extra_clip_url TEXT, approval_message_id INTEGER, record_message_id INTEGER, priority INTEGER NOT NULL DEFAULT 0,
   job_id INTEGER, start_s REAL, end_s REAL,
   series_id TEXT, part INTEGER, parts INTEGER, channel_name TEXT
 );
@@ -58,6 +58,7 @@ _COLS = [
     "state", "raw_path", "vertical_path", "transcript", "ai_score", "ai_json",
     "reason", "updated_at", "extra_clip_url", "approval_message_id", "priority",
     "job_id", "start_s", "end_s", "series_id", "part", "parts", "channel_name",
+    "record_message_id",
 ]
 
 
@@ -102,6 +103,7 @@ class DB:
         "part": "INTEGER",
         "parts": "INTEGER",
         "channel_name": "TEXT",
+        "record_message_id": "INTEGER",
     }
 
     def _migrate(self) -> None:

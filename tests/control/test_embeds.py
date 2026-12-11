@@ -89,3 +89,23 @@ def test_panel_embed():
     paused = E.panel_embed(True, [], 7.5, 3, [])
     assert paused.color == E.YELLOW and fields(paused)["Plataformas"] == "nenhuma"
     assert fields(paused)["Nota mínima"] == "7.5"
+
+
+def test_approved_record_shows_status_and_links():
+    c = make_candidate(ai_score=8.5, title="Podcast", start_s=125.0)
+    e = E.approved_record(c, V, ["Reels ✅ https://ig/m1"], "🔗 Podcast · 02:05")
+    assert e.color == E.GREEN and e.title == "✅ Explodiu" and e.footer.startswith("nota 8.5")
+    assert "Reels ✅" in fields(e)["Publicação"] and fields(e)["Origem"] == "🔗 Podcast · 02:05"
+    waiting = E.approved_record(c, V, [], "o")
+    assert waiting.color == E.BLUE and fields(waiting)["Publicação"] == "na fila de publicação"
+    failed = E.approved_record(c, V, ["Reels ✅ x"], "o", failures="Shorts: cota")
+    assert failed.color == E.YELLOW and fields(failed)["Falhas"] == "Shorts: cota"
+
+
+def test_rejected_record_shows_the_reason():
+    c = make_candidate(ai_score=6.0)
+    e = E.rejected_record(c, V, "sem contexto", "🔗 Podcast · 02:05")
+    assert e.color == E.RED and e.title == "❌ Explodiu"
+    assert fields(e)["Motivo"] == "sem contexto" and fields(e)["Origem"] == "🔗 Podcast · 02:05"
+    assert fields(E.rejected_record(c, V, "", "o"))["Motivo"] == "sem motivo informado"
+    assert len(fields(E.rejected_record(c, V, "x" * 2000, "o"))["Motivo"]) == 1000

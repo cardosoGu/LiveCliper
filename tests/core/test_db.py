@@ -267,3 +267,13 @@ def test_job_has_log_message_id(db):
     assert db.get_job(jid)["log_message_id"] is None
     db.update_job(jid, log_message_id=77)
     assert db.get_job(jid)["log_message_id"] == 77
+
+
+def test_record_message_id_roundtrip(db):
+    from factories import make_candidate
+    c = make_candidate()
+    db.insert_candidate(c)
+    assert db.get(c.id).record_message_id is None
+    c.record_message_id = 99
+    db.update(c)
+    assert db.get(c.id).record_message_id == 99

@@ -57,6 +57,7 @@ class Candidate:
     reason: str | None = None
     updated_at: datetime = field(default_factory=utcnow)
     approval_message_id: int | None = None  # mensagem do card no #aprovação
+    record_message_id: int | None = None  # registro no #aprovados/#reprovados
     priority: int = 0  # legado (coluna mantida no banco; sem uso)
     job_id: int | None = None  # pedido sob demanda que gerou o corte
     start_s: float | None = None  # posição do corte no vídeo original

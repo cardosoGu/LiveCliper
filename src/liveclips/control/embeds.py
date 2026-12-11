@@ -85,6 +85,31 @@ def published_embed(c, verdict, results, errors, credit: str) -> EmbedData:
                      color=color, fields=tuple(fields), footer=credit)
 
 
+def _record_footer(c, verdict) -> str:
+    score = f"nota {c.ai_score:.1f}" if c.ai_score is not None else f"nota {verdict.score:.1f}"
+    return f"{score} · clipe #{c.id}"
+
+
+def approved_record(c, verdict, lines: list[str], origin: str, failures: str = "") -> EmbedData:
+    color = YELLOW if failures else GREEN if lines else BLUE
+    fields: list[Field] = [
+        ("Publicação", "\n".join(lines)[:1000] if lines else "na fila de publicação", False),
+        ("Legenda", (verdict.caption or "—")[:1000], False),
+        ("Origem", origin[:1000], False),
+    ]
+    if failures:
+        fields.append(("Falhas", failures[:1000], False))
+    return EmbedData(title=f"✅ {verdict.title}"[:256], color=color, fields=tuple(fields),
+                     footer=_record_footer(c, verdict), url=c.clip_url or "")
+
+
+def rejected_record(c, verdict, reason: str, origin: str) -> EmbedData:
+    return EmbedData(title=f"❌ {verdict.title}"[:256], color=RED, fields=(
+        ("Motivo", (reason or "sem motivo informado")[:1000], False),
+        ("Origem", origin[:1000], False)), footer=_record_footer(c, verdict),
+        url=c.clip_url or "")
+
+
 def panel_embed(paused: bool, platforms_on: list[str], min_score: float, top_n: int,
                 extra: list[tuple[str, str]]) -> EmbedData:
     fields: list[Field] = [
