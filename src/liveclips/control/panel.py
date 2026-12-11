@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
+from .embeds import EmbedData, panel_embed
 from .runtime import PLATFORMS, RuntimeSettings
 
 SCORE_OPTIONS = (5, 6, 7, 8, 9)
@@ -18,28 +19,30 @@ class PanelState:
     min_score: float
     top_n: int
     platforms: list[tuple[str, bool, bool]]  # (nome, ligada, configurada)
+    embed: EmbedData
 
 
 class Panel:
     def __init__(self, runtime: RuntimeSettings, configured: list[str],
-                 status_lines: Callable[[], list[str]]):
+                 status_fields: Callable[[], list[tuple[str, str]]]):
         self.runtime = runtime
         self.configured = configured
-        self.status_lines = status_lines
+        self.status_fields = status_fields
 
     def state(self) -> PanelState:
         rt = self.runtime
         platforms = [(p, rt.platform_enabled(p), p in self.configured) for p in PLATFORMS]
         on = [PLATFORM_LABEL[p] for p, enabled, conf in platforms if enabled and conf]
+        extra = self.status_fields()
         lines = [
             "## 🎛️ Painel Live Clips",
             f"Publicação: {'⏸️ pausada' if rt.paused() else '▶️ ativa'} · "
             f"plataformas: {', '.join(on) or 'nenhuma'} · nota mínima {rt.min_score():g} · até {rt.top_n()} por live",
-            *self.status_lines(),
+            *(f"{name}: {value}" for name, value in extra),
         ]
         return PanelState(text="\n".join(lines), paused=rt.paused(),
-                          min_score=rt.min_score(), top_n=rt.top_n(),
-                          platforms=platforms)
+                          min_score=rt.min_score(), top_n=rt.top_n(), platforms=platforms,
+                          embed=panel_embed(rt.paused(), on, rt.min_score(), rt.top_n(), extra))
 
     async def handle(self, action: str, values: list[str]) -> str:
         rt = self.runtime

@@ -248,7 +248,8 @@ class DiscordBot:
             await interaction.followup.send(msg[:2000], ephemeral=True)
 
     async def _panel_message(self, key: str, content: str, view: discord.ui.View,
-                             channel_name: str = "painel") -> None:
+                             channel_name: str = "painel",
+                             embed: EmbedData | None = None) -> None:
         channel = self.channels.get(channel_name)
         if channel is None:
             if channel_name not in self._warned_no_channel:
@@ -260,11 +261,17 @@ class DiscordBot:
         if saved:
             try:
                 msg = await channel.fetch_message(int(saved))
-                await msg.edit(content=content[:2000], view=view)
+                if embed is not None:
+                    await msg.edit(content=None, embed=to_discord_embed(embed), view=view)
+                else:
+                    await msg.edit(content=content[:2000], view=view)
                 return
             except discord.NotFound:
                 pass  # apagaram a mensagem: cria de novo
-        msg = await channel.send(content[:2000], view=view)
+        if embed is not None:
+            msg = await channel.send(embed=to_discord_embed(embed), view=view)
+        else:
+            msg = await channel.send(content[:2000], view=view)
         self.db.kv_set(key, str(msg.id))
 
     async def refresh_panel(self) -> None:
@@ -274,11 +281,11 @@ class DiscordBot:
         async with self._panel_lock:
             s = self.panel.state()
             failed = None
-            for key, content, build in (
-                    ("panel:message_id", s.text, build_panel_view),
-                    ("panel:platforms_message_id", "**Plataformas**", build_platforms_view)):
+            for key, content, build, embed in (
+                    ("panel:message_id", s.text, build_panel_view, s.embed),
+                    ("panel:platforms_message_id", "**Plataformas**", build_platforms_view, None)):
                 try:  # um erro numa mensagem não impede a outra
-                    await self._panel_message(key, content, build(s))
+                    await self._panel_message(key, content, build(s), embed=embed)
                 except asyncio.CancelledError:
                     raise
                 except Exception as e:

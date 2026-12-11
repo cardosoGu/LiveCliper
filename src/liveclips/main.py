@@ -129,19 +129,19 @@ async def amain() -> None:
         if bot is not None:
             bot.attach_desk(desk)
 
-        def panel_status() -> list[str]:
+        def panel_status() -> list[tuple[str, str]]:
             day = local_day(utcnow()).isoformat()
             evals = int(float(db.kv_get(f"ai_evals:{day}", "0") or 0))
             waiting = db.count_awaiting()
             posts = db.publications_count_since(local_midnight_utc(utcnow()))
+            ai = ("⚠️ fora do ar, tentando de novo" if pipeline.ai_down
+                  else "⏸️ limite diário atingido: os cortes esperam até amanhã"
+                  if pipeline.budget_exhausted() else "Gemini ✅")
             return [
-                ondemand.status_line(),
-                f"🧠 IA: {evals}/{cfg.ai_daily_budget} avaliações hoje · "
-                + ("⚠️ fora do ar, tentando de novo" if pipeline.ai_down
-                   else "⏸️ limite diário atingido: os cortes esperam até amanhã"
-                   if pipeline.budget_exhausted() else "Gemini ✅"),
-                f"📥 Aprovação: {waiting} aguardando",
-                f"📤 Hoje: {posts} publicados",
+                ("🔗 Sob demanda", ondemand.status_line().removeprefix("🔗 Sob demanda: ")),
+                ("🧠 IA hoje", f"{evals}/{cfg.ai_daily_budget} avaliações · {ai}"),
+                ("📥 Fila de aprovação", f"{waiting} aguardando"),
+                ("📤 Publicados hoje", str(posts)),
             ]
 
         panel = Panel(runtime, [p.name for p in publishers], panel_status)

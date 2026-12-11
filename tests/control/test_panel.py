@@ -5,8 +5,18 @@ from liveclips.core.config import load_settings
 
 def make(db, configured=("instagram", "tiktok"), **env):
     rt = RuntimeSettings(db, load_settings(env))
-    panel = Panel(rt, list(configured), lambda: ["📥 Aprovação: 2 aguardando"])
+    panel = Panel(rt, list(configured), lambda: [("📥 Fila de aprovação", "2 aguardando")])
     return panel, rt
+
+
+def test_state_has_an_embed_with_the_same_numbers(db):
+    panel, rt = make(db)
+    s = panel.state()
+    fields = {n: v for n, v, _ in s.embed.fields}
+    assert fields["Publicação"] == "▶️ ativa" and fields["Plataformas"] == "Reels, TikTok"
+    assert fields["Nota mínima"] == "7" and fields["Clipes por live"] == "5"
+    assert fields["📥 Fila de aprovação"] == "2 aguardando"
+    assert "2 aguardando" in s.text and "5 por live" in s.text
 
 
 def test_state_reflects_runtime(db):

@@ -1,9 +1,10 @@
 from liveclips.control.discord_bot import build_panel_view, build_platforms_view
+from liveclips.control.embeds import EmbedData
 from liveclips.control.panel import PanelState
 
 
 def state(**kw):
-    base = dict(text="t", paused=False, min_score=6.0, top_n=5,
+    base = dict(text="t", embed=EmbedData(title="t"), paused=False, min_score=6.0, top_n=5,
                 platforms=[("instagram", True, True), ("youtube", True, False),
                            ("tiktok", False, True)])
     base.update(kw)
@@ -30,6 +31,24 @@ def test_topn_select_marks_current_value():
     view = build_panel_view(state(top_n=8))
     topn = next(c for c in view.children if c.custom_id == "panel:topn")
     assert next(o for o in topn.options if o.default).value == "8"
+
+
+async def test_panel_message_sends_an_embed_and_saves_its_id(db):
+    from types import SimpleNamespace
+    from liveclips.control.discord_bot import DiscordBot
+
+    sent = []
+
+    class Chan:
+        async def send(self, content=None, **kw):
+            sent.append((content, kw))
+            return SimpleNamespace(id=42)
+
+    bot = DiscordBot("t", 1, 2, db)
+    bot.channels = {"painel": Chan()}
+    await bot._panel_message("panel:message_id", "", object(), embed=EmbedData(title="Painel"))
+    assert sent[0][0] is None and sent[0][1]["embed"].title == "Painel"
+    assert db.kv_get("panel:message_id") == "42"
 
 
 async def test_thread_is_deleted_when_the_job_finishes():
