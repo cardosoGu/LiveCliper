@@ -89,6 +89,21 @@ async def test_delete_action_uses_publisher_and_marks_deleted(db):
     assert db.get(c.id).state is State.DELETED
 
 
+async def test_delete_action_covers_every_part_of_a_series(db):
+    pub = DeletablePub()
+    m, _, _ = make_monitor(db, {"instagram": pub})
+    ids = []
+    for n in (1, 2):
+        c = make_candidate(state=State.PUBLISHED, clip_id=f"p{n}", series_id="s1", part=n, parts=2)
+        db.insert_candidate(c)
+        db.record_publication(c.id, "instagram", f"m{n}", f"https://ig/m{n}", c.created_at)
+        ids.append(c.id)
+    msg = await m.handle_action(f"del:{ids[0]}")
+    assert pub.deleted == ["m1", "m2"]
+    assert "Parte 1: instagram: apagado" in msg and "Parte 2: instagram: apagado" in msg
+    assert all(db.get(i).state is State.DELETED for i in ids)
+
+
 async def test_alert_is_a_red_embed_and_dedups_for_10_minutes(db):
     m, t, clock = make_monitor(db)
     await m.alert("token caiu")

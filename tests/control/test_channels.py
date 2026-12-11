@@ -7,6 +7,10 @@ class FakeChannel:
         self.id, self.name, self.category, self.topic = cid, name, category, None
         self.edits = []
 
+    @property
+    def category_id(self):
+        return self.category.id if self.category is not None else None
+
     async def edit(self, **kw):
         self.edits.append(kw)
         for k, v in kw.items():
@@ -110,3 +114,43 @@ async def test_without_permission_keeps_channels_and_goes_on(db):
     found = await ensure_channels(g, db, {"para-aprovar": 11, "painel": 12})
     assert found["para-aprovar"].id == 11 and found["painel"].id == 12
     assert "jobs" not in found  # sem permissão para criar
+
+
+async def test_section_with_variant_name_is_reused(db):
+    g = FakeGuild()
+    first = await ensure_channels(g, db)
+    for cat in g.categories:  # o Discord tirou o U+FE0F e mudou a caixa
+        cat.name = cat.name.replace("\ufe0f", "").lower()
+    db.conn.execute("DELETE FROM kv WHERE key LIKE 'discord_section:%'")
+    db.conn.commit()
+    again = await ensure_channels(g, db)
+    assert len(g.categories) == len(SECTIONS)
+    assert {k: v.id for k, v in again.items()} == {k: v.id for k, v in first.items()}
+
+
+async def test_channel_already_in_section_is_not_edited(db):
+    g = FakeGuild()
+    first = await ensure_channels(g, db)
+    for ch in first.values():
+        ch.edits.clear()
+    await ensure_channels(g, db)
+    assert all(ch.edits == [] for ch in first.values())
+
+
+async def test_section_found_by_saved_id_even_if_renamed(db):
+    g = FakeGuild()
+    await ensure_channels(g, db)
+    for cat in g.categories:
+        cat.name = "nome totalmente diferente " + str(cat.id)
+    again = await ensure_channels(g, db)
+    assert len(g.categories) == len(SECTIONS) and len(again) == len(LAYOUT)
+
+
+async def test_topic_of_existing_channel_is_adjusted(db):
+    g = FakeGuild()
+    first = await ensure_channels(g, db)
+    ch = first["alertas"]
+    ch.topic = "velho"
+    ch.edits.clear()
+    await ensure_channels(g, db)
+    assert ch.edits == [{"topic": next(s.topic for s in LAYOUT if s.key == "alertas")}]

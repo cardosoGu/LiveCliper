@@ -200,17 +200,21 @@ class Monitor:
             if c is None:
                 return "Clipe não encontrado."
             msgs = []
-            for pub in self.db.publications_for(c.id):
-                where = pub["url"] or pub["post_id"] or "(sem link)"
-                p = self.publishers.get(pub["platform"])
-                if p is not None and hasattr(p, "delete") and pub["post_id"]:
-                    ok = await p.delete(pub["post_id"])
-                    msgs.append(f"{pub['platform']}: " + ("apagado ✅" if ok
-                                else f"falhou, apague manualmente: {where}"))
-                elif pub["platform"] != "dry_run":
-                    msgs.append(f"{pub['platform']}: apague manualmente: {where}")
-            c.state = State.DELETED
-            c.reason = "apagado pelo Discord"
-            self.db.update(c)
+            parts = (self.db.series_parts(c.series_id) if c.series_id else []) or [c]
+            multi = len(parts) > 1
+            for part in parts:  # a série toda: o 🗑️ vale para todas as partes
+                tag = f"Parte {part.part}: " if multi else ""
+                for pub in self.db.publications_for(part.id):
+                    where = pub["url"] or pub["post_id"] or "(sem link)"
+                    p = self.publishers.get(pub["platform"])
+                    if p is not None and hasattr(p, "delete") and pub["post_id"]:
+                        ok = await p.delete(pub["post_id"])
+                        msgs.append(tag + f"{pub['platform']}: " + ("apagado ✅" if ok
+                                    else f"falhou, apague manualmente: {where}"))
+                    elif pub["platform"] != "dry_run":
+                        msgs.append(tag + f"{pub['platform']}: apague manualmente: {where}")
+                part.state = State.DELETED
+                part.reason = "apagado pelo Discord"
+                self.db.update(part)
             return "🗑️ " + ("\n".join(msgs) if msgs else "Marcado como apagado.")
         return "Ação desconhecida."

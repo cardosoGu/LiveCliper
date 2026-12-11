@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from datetime import date, datetime, timedelta, timezone
 
 from ..core.timeutil import TZ
 
 MIN_AHEAD = timedelta(minutes=5)
+MAX_AHEAD = timedelta(days=365)
 HINT = "Horário inválido. Exemplos: 21:30 · hoje 21:30 · amanhã 18:00 · 12/12 18:00"
 
 
@@ -15,7 +17,8 @@ class ScheduleError(Exception):
 
 
 def parse_schedule(text: str, now: datetime) -> datetime | None:
-    s = " ".join((text or "").lower().replace("às", " ").replace(" as ", " ").split())
+    s = unicodedata.normalize("NFC", text or "").lower()
+    s = " ".join(re.sub(r"(?<!\S)(?:às|as)(?!\S)", " ", s).split())  # "às 21:30", "amanhã às 18h"
     if not s:
         return None
     m_time = re.search(r"(\d{1,2})[:h](\d{2})", s)
@@ -38,16 +41,19 @@ def parse_schedule(text: str, now: datetime) -> datetime | None:
         year = int(m[3]) if m[3] else local.year
         try:
             day = date(year, int(m[2]), int(m[1]))
-        except ValueError:
+            if not m[3] and day < local.date():
+                day = day.replace(year=year + 1)
+        except ValueError:  # 31/02, ou 29/02 que não existe no ano seguinte
             raise ScheduleError(HINT) from None
-        if not m[3] and day < local.date():
-            day = day.replace(year=year + 1)
     at = datetime(day.year, day.month, day.day, hh, mm, tzinfo=TZ)
-    if rest == "" and at <= local + MIN_AHEAD:
+    if rest == "" and at <= local:
         at += timedelta(days=1)  # só "19:00" e o horário já passou: amanhã
+    # (dentro dos próximos 5 min não vira amanhã em silêncio: cai no erro abaixo)
     at_utc = at.astimezone(timezone.utc)
     if at_utc < now + MIN_AHEAD:
         raise ScheduleError("Esse horário já passou: precisa ser daqui a pelo menos 5 minutos.")
+    if at_utc > now + MAX_AHEAD:
+        raise ScheduleError("Esse horário está longe demais: no máximo 365 dias à frente.")
     return at_utc
 
 
