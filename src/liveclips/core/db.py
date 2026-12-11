@@ -112,6 +112,9 @@ class DB:
         self.conn.execute("CREATE INDEX IF NOT EXISTS idx_cand_job ON candidates(job_id)")
         self.conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_cand_series ON candidates(series_id)")
+        job_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(jobs)")}
+        if "log_message_id" not in job_cols:
+            self.conn.execute("ALTER TABLE jobs ADD COLUMN log_message_id INTEGER")
         self.conn.commit()
 
     # --- candidatos -------------------------------------------------------
@@ -209,7 +212,7 @@ class DB:
 
     # --- jobs sob demanda -------------------------------------------------
     _JOB_FIELDS = {"state", "step", "progress", "title", "thread_id", "status_message_id",
-                   "error"}
+                   "error", "log_message_id"}
 
     def create_job(self, url: str, instructions: str, channel_id: int | None,
                    message_id: int | None) -> int:

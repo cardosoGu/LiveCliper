@@ -83,8 +83,10 @@ async def amain() -> None:
         pipeline = Pipeline(db, cfg, Evaluator(cfg, db), media_dir, runtime=runtime)
         if bot is not None:
             from .control.discord_bot import DiscordJobNotifier
+            from .control.job_log import CompositeJobNotifier, JobLogNotifier
 
-            job_notifier = DiscordJobNotifier(bot)
+            job_notifier = CompositeJobNotifier(DiscordJobNotifier(bot),
+                                                JobLogNotifier(db, monitor))
         else:
             job_notifier = LogJobNotifier()
         ingest.configure(cookies_file=data / "youtube-cookies.txt")  # opcional
