@@ -50,7 +50,7 @@ def test_tiktok_accepts_draft_but_youtube_does_not():
 def test_discord_channel_ids_only_lists_the_ones_set():
     s = load_settings({"DISCORD_CHANNEL_ID": "1", "DISCORD_APPROVAL_CHANNEL_ID": "2",
                        "DISCORD_LINKS_CHANNEL_ID": "3"})
-    assert s.discord_channel_ids == {"alertas": 1, "aprovação": 2, "gerar-clipes": 3}
+    assert s.discord_channel_ids == {"alertas": 1, "para-aprovar": 2, "gerar-clipes": 3}
 
 
 def test_ondemand_max_hours():
@@ -61,3 +61,9 @@ def test_ondemand_max_hours():
 def test_discord_streamers_channel_id_is_optional_and_listed_when_set():
     assert "streamers" not in load_settings({}).discord_channel_ids
     assert load_settings({"DISCORD_STREAMERS_CHANNEL_ID": "9"}).discord_channel_ids == {"streamers": 9}
+
+
+def test_new_channel_ids_are_read():
+    s = load_settings({"DISCORD_APPROVED_CHANNEL_ID": "5", "DISCORD_REJECTED_CHANNEL_ID": "6",
+                       "DISCORD_JOBS_CHANNEL_ID": "7"})
+    assert s.discord_channel_ids == {"aprovados": 5, "reprovados": 6, "jobs": 7}

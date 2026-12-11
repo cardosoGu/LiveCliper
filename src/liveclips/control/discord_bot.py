@@ -317,7 +317,7 @@ class DiscordBot:
 
     async def approval_channel(self):
         await asyncio.wait_for(self._ready.wait(), timeout=120)
-        return self.channels.get("aprovação") or self._channel
+        return self.channels.get("para-aprovar") or self._channel
 
     async def send(self, text: str, buttons: list[tuple[str, str]] | None = None) -> None:
         channel = await self._get_channel()
