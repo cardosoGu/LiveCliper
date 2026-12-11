@@ -706,4 +706,4 @@ async def test_summary_failure_does_not_fail_the_job(db, tmp_path):
     r.ops.edit = fails
     jid = r.enqueue("u", "", None, None)
     await r.process(db.get_job(jid))
-    assert db.get_job(jid)["state"] != "failed"
+    assert db.get_job(jid)["state"] == "evaluating"
