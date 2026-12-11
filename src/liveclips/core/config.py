@@ -54,7 +54,7 @@ class Settings:
     @property
     def discord_channel_ids(self) -> dict[str, int]:
         """Canais informados por ID no .env (os que faltarem o bot cria)."""
-        ids = {"logs": self.discord_channel_id,
+        ids = {"alertas": self.discord_channel_id,
                "aprovação": self.discord_approval_channel_id,
                "painel": self.discord_panel_channel_id,
                "gerar-clipes": self.discord_links_channel_id,

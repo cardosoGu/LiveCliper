@@ -10,7 +10,8 @@ from ..core.db import DB
 log = logging.getLogger(__name__)
 
 CATEGORY = "Live Clips"
-CHANNELS = ("painel", "gerar-clipes", "aprovação", "streamers", "logs")
+CHANNELS = ("painel", "gerar-clipes", "aprovação", "streamers", "jobs", "alertas")
+LEGACY_KEYS = {"alertas": "logs"}  # o antigo #logs vira #alertas (mesmo canal)
 
 
 async def ensure_channels(guild, db: DB, preset: dict[str, int] | None = None) -> dict:
@@ -18,6 +19,10 @@ async def ensure_channels(guild, db: DB, preset: dict[str, int] | None = None) -
     servidor; o que faltar é criado (inclusive se alguém apagou um canal)."""
     found: dict = {}
     category = None
+    for new, old in LEGACY_KEYS.items():
+        old_id = db.kv_get(f"discord_channel:{old}")
+        if old_id and not db.kv_get(f"discord_channel:{new}"):
+            db.kv_set(f"discord_channel:{new}", old_id)
     for name in CHANNELS:
         key = f"discord_channel:{name}"
         wanted = (preset or {}).get(name)

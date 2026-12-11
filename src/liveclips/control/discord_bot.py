@@ -358,7 +358,7 @@ class DiscordBot:
             if guild is not None:
                 try:
                     self.channels = await ensure_channels(guild, self.db, self.channel_ids)
-                    self._channel = self.channels.get("logs") or self._channel  # avisos vão para o #logs
+                    self._channel = self.channels.get("alertas") or self._channel  # avisos vão para o #alertas
                 except discord.Forbidden:
                     log.warning("sem permissão para criar canais: tudo fica em #%s",
                                 getattr(configured, "name", self.channel_id))

@@ -44,30 +44,30 @@ async def test_creates_category_and_channels_once(db):
 async def test_recreates_deleted_channel_in_existing_category(db):
     g = FakeGuild()
     first = await ensure_channels(g, db)
-    del g.channels[first["logs"].id]
+    del g.channels[first["alertas"].id]
     again = await ensure_channels(g, db)
-    assert again["logs"].id != first["logs"].id
+    assert again["alertas"].id != first["alertas"].id
     assert len(g.categories) == 1
 
 
 async def test_uses_channels_given_by_id_without_creating(db):
     g = FakeGuild()
     for cid, name in ((11, "aprovacao-clipes"), (12, "realtime"), (13, "links"), (14, "logs"),
-                      (15, "streamers")):
+                      (15, "streamers"), (16, "jobs")):
         g.channels[cid] = FakeChannel(cid, name)
     preset = {"aprovação": 11, "painel": 12, "gerar-clipes": 13, "streamers": 15,
-              "logs": 14}
+              "alertas": 14, "jobs": 16}
     found = await ensure_channels(g, db, preset)
     assert {k: v.id for k, v in found.items()} == preset
-    assert g.categories == [] and len(g.channels) == 5  # nada foi criado
+    assert g.categories == [] and len(g.channels) == 6  # nada foi criado
     assert db.kv_get("discord_channel:aprovação") == "11"
 
 
 async def test_preset_id_that_does_not_exist_falls_back_to_creating(db):
     g = FakeGuild()
     g.channels[14] = FakeChannel(14, "logs")
-    found = await ensure_channels(g, db, {"logs": 14, "aprovação": 999})
-    assert found["logs"].id == 14
+    found = await ensure_channels(g, db, {"alertas": 14, "aprovação": 999})
+    assert found["alertas"].id == 14
     assert found["aprovação"].id not in (999, 14) and found["aprovação"].name == "aprovação"
 
 
@@ -80,7 +80,22 @@ async def test_channel_that_cannot_be_created_is_skipped_and_the_others_survive(
     g = NoPermission()
     for cid, name in ((11, "aprovacao-clipes"), (12, "realtime"), (13, "links"), (14, "logs")):
         g.channels[cid] = FakeChannel(cid, name)
-    preset = {"aprovação": 11, "painel": 12, "gerar-clipes": 13, "logs": 14}
+    preset = {"aprovação": 11, "painel": 12, "gerar-clipes": 13, "alertas": 14}
     found = await ensure_channels(g, db, preset)
     assert {k: v.id for k, v in found.items()} == preset
     assert "streamers" not in found
+    assert "jobs" not in found
+
+
+async def test_old_logs_channel_becomes_alertas(db):
+    g = FakeGuild()
+    g.channels[14] = FakeChannel(14, "logs")
+    db.kv_set("discord_channel:logs", "14")
+    found = await ensure_channels(g, db)
+    assert found["alertas"].id == 14 and "logs" not in found
+    assert db.kv_get("discord_channel:alertas") == "14"
+    assert "jobs" in found and found["jobs"].id != 14
+
+
+def test_channels_constant_has_jobs_and_alertas():
+    assert "jobs" in CHANNELS and "alertas" in CHANNELS and "logs" not in CHANNELS
