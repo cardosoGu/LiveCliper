@@ -32,27 +32,65 @@ def test_topn_select_marks_current_value():
     assert next(o for o in topn.options if o.default).value == "8"
 
 
-def test_finished_view_offers_the_reserve_only_when_there_is_one():
-    from liveclips.control.discord_bot import RESERVE_JOB_PREFIX, finished_view
-    ids = [c.custom_id for c in finished_view(12, reserve=3).children]
-    assert f"{RESERVE_JOB_PREFIX}12" in ids and "job:dismiss" in ids
-    assert [c.custom_id for c in finished_view(12, reserve=0).children] == ["job:dismiss"]
-
-
-async def test_finished_survives_a_reserve_count_failure():
+async def test_thread_is_deleted_when_the_job_finishes():
     from types import SimpleNamespace
     from liveclips.control.discord_bot import DiscordJobNotifier
 
-    class BadDB:
-        def job_candidates(self, jid):
-            raise RuntimeError("banco fora")
+    deleted = []
 
-    n = DiscordJobNotifier(SimpleNamespace(db=BadDB()))
-    sent = []
+    class Thread:
+        archived = False
 
-    async def progress(job, text, view=None):
-        sent.append((text, [c.custom_id for c in view.children]))
+        async def delete(self):
+            deleted.append(1)
 
-    n.progress = progress
-    await n.finished({"id": 3}, True, "pronto")
-    assert sent and sent[0][0].endswith("pronto") and sent[0][1] == ["job:dismiss"]
+    class Msg:
+        async def remove_reaction(self, *a):
+            pass
+
+        async def add_reaction(self, e):
+            deleted.append(e)
+
+    class Chan:
+        async def fetch_message(self, i):
+            return Msg()
+
+    class Client:
+        user = object()
+
+        def get_channel(self, cid):
+            return Thread() if cid == 5 else Chan()
+
+    async def _done():
+        return True
+
+    bot = SimpleNamespace(client=Client(), _ready=SimpleNamespace(wait=lambda: _done()))
+    n = DiscordJobNotifier(bot)
+    await n.finished({"id": 3, "thread_id": 5, "channel_id": 1, "message_id": 2}, True, "pronto")
+    assert deleted == [1, "✅"]
+
+
+async def test_thread_status_is_an_embed_with_cancel_button():
+    from types import SimpleNamespace
+    from liveclips.control.discord_bot import DiscordJobNotifier
+
+    edits = []
+
+    class Msg:
+        async def edit(self, **kw):
+            edits.append(kw)
+
+    class Thread:
+        async def fetch_message(self, i):
+            return Msg()
+
+    async def _done():
+        return True
+
+    bot = SimpleNamespace(client=SimpleNamespace(get_channel=lambda cid: Thread()),
+                          _ready=SimpleNamespace(wait=lambda: _done()))
+    n = DiscordJobNotifier(bot)
+    await n.progress({"id": 3, "thread_id": 5, "status_message_id": 6}, "✂️ recortando 1/3…")
+    [kw] = edits
+    assert kw["content"] is None and kw["embed"].description == "✂️ recortando 1/3…"
+    assert [c.custom_id for c in kw["view"].children] == ["job:cancel:3"]

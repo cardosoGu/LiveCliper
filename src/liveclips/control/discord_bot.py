@@ -14,7 +14,8 @@ from ..core.db import DB
 from ..core.models import State
 from .approval import ApprovalDesk, approval_custom_id, parse_custom_id
 from .channels import ensure_channels
-from .embeds import EmbedData
+from .embeds import EmbedData, thread_status
+from .job_log import RESERVE_JOB_PREFIX
 from .monitor import Monitor
 from .panel import PLATFORM_LABEL as PANEL_LABEL, SCORE_OPTIONS, TOP_OPTIONS, Panel, PanelState
 from .streamers import StreamerDesk
@@ -89,19 +90,6 @@ def streamer_actions_view(sid: int) -> discord.ui.View:
 
 DISMISS_THREAD_ID = "job:dismiss"
 CANCEL_JOB_PREFIX = "job:cancel:"
-RESERVE_JOB_PREFIX = "job:reserve:"
-
-
-def finished_view(job_id: int, reserve: int) -> discord.ui.View:
-    view = discord.ui.View(timeout=None)
-    if reserve:
-        view.add_item(discord.ui.Button(label=f"📦 Ver reserva ({reserve})",
-                                        style=discord.ButtonStyle.primary,
-                                        custom_id=f"{RESERVE_JOB_PREFIX}{job_id}"))
-    view.add_item(discord.ui.Button(label="Entendi (apagar thread)",
-                                    style=discord.ButtonStyle.secondary,
-                                    custom_id=DISMISS_THREAD_ID))
-    return view
 
 
 def cancel_view(job_id: int) -> discord.ui.View:
@@ -616,7 +604,7 @@ class DiscordJobNotifier:
         return (self.bot.client.get_channel(channel_id)
                 or await self.bot.client.fetch_channel(channel_id))
 
-    async def progress(self, job, text, view=None):
+    async def progress(self, job, text):
         if not job.get("thread_id") or not job.get("status_message_id"):
             return
         if self._last.get(job["id"]) == text:
@@ -624,7 +612,8 @@ class DiscordJobNotifier:
         await asyncio.wait_for(self.bot._ready.wait(), timeout=120)
         thread = await self._channel(job["thread_id"])
         msg = await thread.fetch_message(job["status_message_id"])
-        await msg.edit(content=text[:2000], view=view or cancel_view(job["id"]))
+        await msg.edit(content=None, embed=to_discord_embed(thread_status(job["id"], text)),
+                       view=cancel_view(job["id"]))
         self._last[job["id"]] = text
 
     async def cancelled(self, job):
@@ -654,32 +643,30 @@ class DiscordJobNotifier:
         self._last.pop(job["id"], None)
 
     async def finished(self, job, ok, text):
-        reserve = 0
+        """Apaga a thread e troca o ⏳ pelo resultado na mensagem do link: o resultado
+        fica no cartão do #jobs."""
         try:
-            reserve = len({c.series_id or c.id for c in self.bot.db.job_candidates(job["id"])
-                           if c.state is State.RESERVE})
-        except Exception as e:  # falha de banco não pode sumir com a mensagem final
-            log.warning("reserva do job %s não contada: %s", job.get("id"), e)
+            await asyncio.wait_for(self.bot._ready.wait(), timeout=120)
+        except asyncio.TimeoutError:
+            log.warning("Discord indisponível: job %s terminou sem limpar a thread",
+                        job.get("id"))
+            return
         try:
             if job.get("thread_id"):
-                thread = await self._channel(job["thread_id"])
-                if getattr(thread, "archived", False):
-                    try:
-                        await thread.edit(archived=False)
-                    except Exception:
-                        pass
-            view = finished_view(job["id"], reserve)
-            await self.progress(job, ("✅ " if ok else "❌ ") + text, view=view)
-        except Exception as e:  # o aviso na thread não pode impedir a troca da reação
-            log.warning("status final do job %s não editado: %s", job.get("id"), e)
-        if job.get("channel_id") and job.get("message_id"):
-            channel = await self._channel(job["channel_id"])
-            msg = await channel.fetch_message(job["message_id"])
-            try:
-                await msg.remove_reaction("⏳", self.bot.client.user)
-            except discord.HTTPException:
-                pass
-            await msg.add_reaction("✅" if ok else "❌")
+                await remove_thread(await self._channel(job["thread_id"]))
+        except Exception as e:
+            log.warning("thread do job %s não removida: %s", job.get("id"), e)
+        try:
+            if job.get("channel_id") and job.get("message_id"):
+                channel = await self._channel(job["channel_id"])
+                msg = await channel.fetch_message(job["message_id"])
+                try:
+                    await msg.remove_reaction("⏳", self.bot.client.user)
+                except discord.HTTPException:
+                    pass
+                await msg.add_reaction("✅" if ok else "❌")
+        except Exception as e:
+            log.warning("reação do job %s não trocada: %s", job.get("id"), e)
         self._last.pop(job["id"], None)
 
 
