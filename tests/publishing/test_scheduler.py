@@ -437,3 +437,41 @@ async def test_crash_on_one_clip_does_not_block_the_queue(db, tmp_path):
     assert n.alerts
     assert await s.tick()
     assert db.get(good.id).state is State.PUBLISHED
+
+
+async def test_publish_at_is_passed_to_the_publisher(db, tmp_path):
+    from datetime import datetime, timezone
+    yt = Pub("youtube")
+    s, c, n, now = setup(db, tmp_path, [yt])
+    c.publish_at = datetime(2026, 12, 12, 21, 0, tzinfo=timezone.utc)
+    db.update(c)
+    assert await s.tick()
+    assert yt.jobs[0].publish_at == c.publish_at
+
+
+async def test_no_publish_at_means_none_in_the_job(db, tmp_path):
+    yt = Pub("youtube")
+    s, c, n, now = setup(db, tmp_path, [yt])
+    assert await s.tick()
+    assert yt.jobs[0].publish_at is None
+
+
+async def test_retry_passes_publish_at_too(db, tmp_path):
+    from datetime import datetime, timezone
+    yt = Pub("youtube")
+    s, c, n, now = setup(db, tmp_path, [yt])
+    c.publish_at = datetime(2026, 12, 12, 21, 0, tzinfo=timezone.utc)
+    db.update(c)
+    await s.publish_to(db.get(c.id), "youtube")
+    assert yt.jobs[0].publish_at == c.publish_at
+
+
+async def test_warns_when_youtube_ignores_a_future_schedule(db, tmp_path, caplog):
+    from datetime import datetime, timezone
+    yt = Pub("youtube")  # devolve PostResult sem scheduled_at
+    s, c, n, now = setup(db, tmp_path, [yt])
+    c.publish_at = now + timedelta(days=1)
+    db.update(c)
+    with caplog.at_level("WARNING"):
+        await s.tick()
+    assert any("agendamento" in r.message for r in caplog.records)

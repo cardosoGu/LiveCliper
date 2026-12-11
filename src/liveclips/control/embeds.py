@@ -90,10 +90,12 @@ def _record_footer(c, verdict) -> str:
     return f"{score} · clipe #{c.id}"
 
 
-def approved_record(c, verdict, lines: list[str], origin: str, failures: str = "") -> EmbedData:
+def approved_record(c, verdict, lines: list[str], origin: str, failures: str = "",
+                    scheduled: str = "") -> EmbedData:
+    waiting = f"🕒 agendado para {scheduled}" if scheduled else "na fila de publicação"
     color = YELLOW if failures else GREEN if lines else BLUE
     fields: list[Field] = [
-        ("Publicação", "\n".join(lines)[:1000] if lines else "na fila de publicação", False),
+        ("Publicação", "\n".join(lines)[:1000] if lines else waiting, False),
         ("Legenda", (verdict.caption or "—")[:1000], False),
         ("Origem", origin[:1000], False),
     ]

@@ -711,3 +711,19 @@ async def test_discarded_clip_never_edits_the_approved_record(db, tmp_path):
     db.update(g)
     await desk.on_status(g)
     assert t.record_edits == [] and t.edits == []
+
+
+async def test_record_line_for_a_scheduled_youtube_post(db, tmp_path):
+    from datetime import datetime, timezone
+    desk, t, _ = make_desk(db, tmp_path)
+    c = awaiting(db)
+    await desk.tick()
+    await desk.handle("approve", c.id)
+    got = db.get(c.id)
+    got.state = State.PUBLISHED
+    got.publish_at = datetime(2026, 12, 12, 21, 0, tzinfo=timezone.utc)
+    db.update(got)
+    db.record_publication(c.id, "youtube", "yid", "https://youtube.com/shorts/yid", got.created_at)
+    await desk.on_status(got)
+    text = str(t.record_edits[-1][2].fields)
+    assert "🕒 agendado para 12/12 18:00" in text and "https://youtube.com/shorts/yid" in text

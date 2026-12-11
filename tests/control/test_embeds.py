@@ -109,3 +109,9 @@ def test_rejected_record_shows_the_reason():
     assert fields(e)["Motivo"] == "sem contexto" and fields(e)["Origem"] == "🔗 Podcast · 02:05"
     assert fields(E.rejected_record(c, V, "", "o"))["Motivo"] == "sem motivo informado"
     assert len(fields(E.rejected_record(c, V, "x" * 2000, "o"))["Motivo"]) == 1000
+
+
+def test_approved_record_shows_the_schedule():
+    c = make_candidate(ai_score=8.0)
+    waiting = E.approved_record(c, V, [], "o", scheduled="12/12 18:00")
+    assert fields(waiting)["Publicação"] == "🕒 agendado para 12/12 18:00" and waiting.color == E.BLUE

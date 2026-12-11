@@ -15,6 +15,7 @@ from ..core.timeutil import utcnow
 from ..ondemand.topics import fmt_time
 from .embeds import approved_record, rejected_record
 from .runtime import RuntimeSettings
+from .schedule import fmt_local
 
 log = logging.getLogger(__name__)
 
@@ -324,13 +325,19 @@ class ApprovalDesk:
         lines = []
         for p in self.db.publications_for(c.id):
             label = PLATFORM_LABEL.get(p["platform"], p["platform"])
-            if p["url"]:
+            if p["url"] and p["platform"] == "youtube" and c.publish_at:
+                lines.append(f"{label} 🕒 agendado para {fmt_local(c.publish_at)} · {p['url']}")
+            elif p["url"]:
                 lines.append(f"{label} ✅ {p['url']}")
             elif p["platform"] == "tiktok":
                 lines.append(f"{label} 📥 caixa de entrada do app (finalize lá)")
             else:
                 lines.append(f"{label} 🔒 enviado (privado)")
         return lines
+
+    @staticmethod
+    def _scheduled(c: Candidate) -> str:
+        return fmt_local(c.publish_at) if c.publish_at else ""
 
     def _failures(self, c: Candidate) -> str:
         names = self.failed_platforms(c)
@@ -351,7 +358,8 @@ class ApprovalDesk:
             verdict = Verdict.model_validate_json(first.ai_json)
             origin = self._origin(first)
             if channel == "aprovados":
-                embed = approved_record(first, verdict, [], origin)
+                embed = approved_record(first, verdict, [], origin,
+                                         scheduled=self._scheduled(first))
             else:
                 embed = rejected_record(first, verdict, note, origin)
             old = [p.approval_message_id for p in group if p.approval_message_id]
@@ -389,7 +397,8 @@ class ApprovalDesk:
                 retry.append((p.id, name, p.part) if multi else name)
         first = parts[0]
         verdict = Verdict.model_validate_json(first.ai_json)
-        embed = approved_record(first, verdict, lines, self._origin(first), "; ".join(failures))
+        embed = approved_record(first, verdict, lines, self._origin(first), "; ".join(failures),
+                                scheduled=self._scheduled(first))
         await self.transport.edit_record("aprovados", c.record_message_id, embed, first.id,
                                          tuple(retry[:24]), delete_button=bool(lines))
 
@@ -411,6 +420,8 @@ class ApprovalDesk:
     def status_line(self, c: Candidate) -> str:
         if c.state is State.APPROVED:
             line = "✅ aprovado — na fila de publicação"
+            if c.publish_at:
+                line += f" · 🕒 YouTube agendado para {fmt_local(c.publish_at)}"
             if c.reason:
                 line += f" · última tentativa falhou: {c.reason}"
             return line
