@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS candidates (
   ai_score REAL, ai_json TEXT, reason TEXT, updated_at TEXT NOT NULL,
   extra_clip_url TEXT, approval_message_id INTEGER, record_message_id INTEGER, priority INTEGER NOT NULL DEFAULT 0,
   job_id INTEGER, start_s REAL, end_s REAL,
-  series_id TEXT, part INTEGER, parts INTEGER, channel_name TEXT
+  series_id TEXT, part INTEGER, parts INTEGER, channel_name TEXT, publish_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_cand_state ON candidates(state);
 CREATE INDEX IF NOT EXISTS idx_cand_channel ON candidates(channel, created_at);
@@ -58,7 +58,7 @@ _COLS = [
     "state", "raw_path", "vertical_path", "transcript", "ai_score", "ai_json",
     "reason", "updated_at", "extra_clip_url", "approval_message_id", "priority",
     "job_id", "start_s", "end_s", "series_id", "part", "parts", "channel_name",
-    "record_message_id",
+    "record_message_id", "publish_at",
 ]
 
 
@@ -78,6 +78,8 @@ def _from_row(row: sqlite3.Row) -> Candidate:
     d = dict(row)
     d["created_at"] = parse_iso(d["created_at"])
     d["updated_at"] = parse_iso(d["updated_at"])
+    if d.get("publish_at"):
+        d["publish_at"] = parse_iso(d["publish_at"])
     d["state"] = State(d["state"])
     return Candidate(**d)
 
@@ -104,6 +106,7 @@ class DB:
         "parts": "INTEGER",
         "channel_name": "TEXT",
         "record_message_id": "INTEGER",
+        "publish_at": "TEXT",
     }
 
     def _migrate(self) -> None:
