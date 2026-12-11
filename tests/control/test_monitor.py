@@ -12,9 +12,18 @@ class FakeTransport:
     def __init__(self):
         self.sent = []
         self.files = []
+        self.embeds = []
+        self.edits = []
 
     async def send(self, text, buttons=None):
         self.sent.append((text, buttons))
+
+    async def send_embed(self, embed, channel="alertas", buttons=None):
+        self.embeds.append((embed, channel, buttons))
+        return 500 + len(self.embeds)
+
+    async def edit_embed(self, channel, message_id, embed, buttons=None):
+        self.edits.append((channel, message_id, embed, buttons))
 
     async def send_file(self, path, text):
         self.files.append((path, text))
@@ -80,25 +89,102 @@ async def test_delete_action_uses_publisher_and_marks_deleted(db):
     assert db.get(c.id).state is State.DELETED
 
 
-async def test_alert_dedups_for_10_minutes(db):
+async def test_alert_is_a_red_embed_and_dedups_for_10_minutes(db):
     m, t, clock = make_monitor(db)
     await m.alert("token caiu")
     await m.alert("token caiu")
     clock.t = 601
     await m.alert("token caiu")
     await m.flush()
-    assert len(t.sent) == 2
+    assert len(t.embeds) == 2 and t.sent == []
+    embed, channel, _ = t.embeds[0]
+    assert embed.color == 0xE74C3C and "token caiu" in embed.description and channel == "alertas"
 
 
-async def test_post_published_has_buttons(db):
+async def test_notice_goes_to_the_given_channel_with_buttons(db):
+    m, t, _ = make_monitor(db)
+    await m.notice("warn", "título", "texto", channel="jobs", buttons=[("ok", "x:1")])
+    await m.flush()
+    embed, channel, buttons = t.embeds[0]
+    assert channel == "jobs" and embed.color == 0xF1C40F and buttons == [("ok", "x:1")]
+
+
+async def test_notice_dedup_is_per_channel_title_and_text(db):
+    m, t, _ = make_monitor(db)
+    await m.notice("warn", "a", "b")
+    await m.notice("warn", "a", "b")
+    await m.notice("warn", "a", "b", channel="jobs")
+    await m.notice("warn", "a", "outro")
+    await m.flush()
+    assert len(t.embeds) == 3
+
+
+async def test_post_published_is_an_embed_with_delete_button(db):
     m, t, _ = make_monitor(db)
     c = make_candidate(ai_score=8.0)
     db.insert_candidate(c)
     await m.post_published(c, V, [PostResult("instagram", "m1", "https://ig/m1")], [])
     await m.flush()
-    text, buttons = t.sent[0]
-    assert "twitch.tv/gaules" in text and "https://ig/m1" in text
-    assert buttons == [("🗑️ Apagar post", f"del:{c.id}")]
+    embed, channel, buttons = t.embeds[0]
+    assert embed.title == "✅ Publicado" and "https://ig/m1" in str(embed.fields)
+    assert embed.footer == "twitch.tv/gaules" and buttons == [("🗑️ Apagar post", f"del:{c.id}")]
+
+
+async def test_post_published_failure_has_no_button(db):
+    m, t, _ = make_monitor(db)
+    c = make_candidate(ai_score=8.0)
+    db.insert_candidate(c)
+    await m.post_published(c, V, [], ["instagram: erro"])
+    await m.flush()
+    embed, _, buttons = t.embeds[0]
+    assert embed.color == 0xE74C3C and buttons is None
+
+
+async def test_post_embed_returns_the_message_id(db):
+    from liveclips.control.embeds import notice
+
+    m, t, _ = make_monitor(db)
+    assert await m.post_embed("jobs", notice("info", "t", "d")) == 501
+    assert await m.edit_embed("jobs", 501, notice("ok", "t", "d2")) is True
+    assert t.edits[0][0:2] == ("jobs", 501)
+
+
+async def test_post_and_edit_embed_never_raise(db):
+    from liveclips.control.embeds import notice
+
+    class Broken(FakeTransport):
+        async def send_embed(self, *a, **k):
+            raise RuntimeError("Discord fora")
+
+        async def edit_embed(self, *a, **k):
+            raise RuntimeError("mensagem apagada")
+
+    m = Monitor(db, Broken(), {}, load_settings({}))
+    assert await m.post_embed("jobs", notice("info", "t", "d")) is None
+    assert await m.edit_embed("jobs", 1, notice("info", "t", "d")) is False
+
+
+async def test_post_embed_times_out(db, monkeypatch):
+    import asyncio
+    from liveclips.control import monitor as mon
+    from liveclips.control.embeds import notice
+
+    class Hanging(FakeTransport):
+        async def send_embed(self, *a, **k):
+            await asyncio.sleep(3600)
+
+    monkeypatch.setattr(mon, "EMBED_TIMEOUT", 0.05)
+    m = Monitor(db, Hanging(), {}, load_settings({}))
+    assert await m.post_embed("jobs", notice("info", "t", "d")) is None
+
+
+async def test_log_transport_accepts_embeds():
+    from liveclips.control.embeds import notice
+    from liveclips.control.monitor import LogTransport
+
+    t = LogTransport()
+    assert await t.send_embed(notice("info", "t", "d"), "jobs") is None
+    await t.edit_embed("jobs", 1, notice("info", "t", "d"))
 
 
 async def test_sending_never_blocks_the_caller(db):

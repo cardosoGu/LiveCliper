@@ -13,17 +13,23 @@ from ..core.db import DB
 from ..core.credits import credit_text
 from ..core.models import State
 from ..core.timeutil import local_day, local_midnight_utc, utcnow
+from .embeds import EmbedData, notice as notice_embed, published_embed
 from .runtime import PLATFORMS, RuntimeSettings
 
 log = logging.getLogger(__name__)
 
 HELP = "Comandos: /pause · /resume · /status · /min_score N · /plataforma nome on|off"
 OUTBOX_MAX = 200
+EMBED_TIMEOUT = 15
 
 
 class Transport(Protocol):
     async def send(self, text: str, buttons: list[tuple[str, str]] | None = None) -> None: ...
     async def send_file(self, path: Path, text: str) -> None: ...
+    async def send_embed(self, embed: EmbedData, channel: str = "alertas",
+                         buttons: list[tuple[str, str]] | None = None) -> int | None: ...
+    async def edit_embed(self, channel: str, message_id: int, embed: EmbedData,
+                         buttons: list[tuple[str, str]] | None = None) -> None: ...
 
 
 class LogTransport:
@@ -34,6 +40,14 @@ class LogTransport:
 
     async def send_file(self, path, text):
         log.info("[arquivo %s] %s", path, text)
+
+    async def send_embed(self, embed, channel="alertas", buttons=None):
+        log.info("[#%s] %s — %s", channel, embed.title, embed.description)
+        return None
+
+    async def edit_embed(self, channel, message_id, embed, buttons=None):
+        log.info("[#%s] %s — %s", channel, embed.title,
+                 " · ".join(f"{n}: {v}" for n, v, _ in embed.fields))
 
 
 class Monitor:
@@ -69,6 +83,9 @@ class Monitor:
                 except Exception as e:
                     log.warning("falha ao enviar prévia: %s", e)
                     await self.transport.send(text + f"\n(prévia não enviada: {e})", None)
+            elif kind == "embed":
+                _, embed, channel, buttons = item
+                await self.transport.send_embed(embed, channel, buttons)
             else:
                 _, text, buttons = item
                 await self.transport.send(text, buttons)
@@ -90,24 +107,43 @@ class Monitor:
     async def info(self, text: str) -> None:
         await self._send(text)
 
-    async def alert(self, text: str) -> None:
+    async def notice(self, level: str, title: str, text: str, channel: str = "alertas",
+                     buttons=None) -> None:
+        """Aviso em embed colorido; o mesmo aviso não se repete em 10 minutos."""
+        key = f"{channel}|{title}|{text}"
         now = self.clock()
-        if now - self._last_alert.get(text, -1e9) < 600:
+        if now - self._last_alert.get(key, -1e9) < 600:
             return
-        self._last_alert[text] = now
-        await self._send(f"⚠️ {text}")
+        self._last_alert[key] = now
+        self._enqueue(("embed", notice_embed(level, title, text), channel, buttons))
+
+    async def alert(self, text: str) -> None:
+        await self.notice("error", "⚠️ Alerta", text)
+
+    async def post_embed(self, channel: str, embed: EmbedData, buttons=None) -> int | None:
+        """Posta já e devolve o id da mensagem (None se falhar). Nunca lança."""
+        try:
+            return await asyncio.wait_for(
+                self.transport.send_embed(embed, channel, buttons), EMBED_TIMEOUT)
+        except Exception as e:
+            log.warning("embed não enviado para #%s: %s", channel, e)
+            return None
+
+    async def edit_embed(self, channel: str, message_id: int, embed: EmbedData,
+                         buttons=None) -> bool:
+        try:
+            await asyncio.wait_for(
+                self.transport.edit_embed(channel, message_id, embed, buttons), EMBED_TIMEOUT)
+            return True
+        except Exception as e:
+            log.warning("embed %s de #%s não editado: %s", message_id, channel, e)
+            return False
 
     async def post_published(self, c, verdict, results, errors) -> None:
-        if results:
-            lines = [f"✅ **Publicado** — nota {c.ai_score:.1f} · {credit_text(c.platform, c.channel)}",
-                     verdict.title]
-            lines += [f"• {r.platform}: {r.url or r.post_id}" for r in results]
-        else:
-            lines = [f"❌ **Falhou ao publicar** · {credit_text(c.platform, c.channel)}"]
-        if errors:
-            lines.append("Falhas: " + "; ".join(errors))
-        buttons = [("🗑️ Apagar post", f"del:{c.id}")]
-        await self._send("\n".join(lines), buttons if results else None)
+        embed = published_embed(c, verdict, results, errors,
+                                credit_text(c.platform, c.channel))
+        buttons = [("🗑️ Apagar post", f"del:{c.id}")] if results else None
+        self._enqueue(("embed", embed, "alertas", buttons))
 
     def status_text(self) -> str:
         now = self.now_fn()

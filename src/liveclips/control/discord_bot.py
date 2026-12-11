@@ -14,6 +14,7 @@ from ..core.db import DB
 from ..core.models import State
 from .approval import ApprovalDesk, approval_custom_id, parse_custom_id
 from .channels import ensure_channels
+from .embeds import EmbedData
 from .monitor import Monitor
 from .panel import PLATFORM_LABEL as PANEL_LABEL, SCORE_OPTIONS, TOP_OPTIONS, Panel, PanelState
 from .streamers import StreamerDesk
@@ -118,6 +119,26 @@ async def remove_thread(thread) -> None:
         await thread.edit(archived=True)
     except discord.HTTPException as e:
         log.warning("thread não removida: %s", e)
+
+
+def to_discord_embed(d: EmbedData) -> discord.Embed:
+    e = discord.Embed(title=d.title[:256], description=d.description[:4000] or None,
+                      colour=d.color, url=d.url or None)
+    for name, value, inline in d.fields:
+        e.add_field(name=name[:256], value=value[:1024] or "—", inline=inline)
+    if d.footer:
+        e.set_footer(text=d.footer[:2048])
+    return e
+
+
+def buttons_view(buttons: list[tuple[str, str]] | None) -> discord.ui.View | None:
+    if not buttons:
+        return None
+    view = discord.ui.View(timeout=None)
+    for label, custom_id in buttons:
+        view.add_item(discord.ui.Button(label=label, custom_id=custom_id[:100],
+                                        style=discord.ButtonStyle.secondary))
+    return view
 
 
 class DiscordBot:
@@ -305,17 +326,27 @@ class DiscordBot:
 
     async def send(self, text: str, buttons: list[tuple[str, str]] | None = None) -> None:
         channel = await self._get_channel()
-        view = None
-        if buttons:
-            view = discord.ui.View(timeout=None)
-            for label, custom_id in buttons:
-                view.add_item(discord.ui.Button(label=label, custom_id=custom_id[:100],
-                                                style=discord.ButtonStyle.secondary))
-        await channel.send(text[:2000], view=view)
+        await channel.send(text[:2000], view=buttons_view(buttons))
 
     async def send_file(self, path: Path, text: str) -> None:
         channel = await self._get_channel()
         await channel.send(text[:2000], file=discord.File(str(path)))
+
+    async def _channel_named(self, name: str):
+        await asyncio.wait_for(self._ready.wait(), timeout=120)
+        return self.channels.get(name) or self._channel
+
+    async def send_embed(self, embed: EmbedData, channel: str = "alertas",
+                         buttons: list[tuple[str, str]] | None = None) -> int | None:
+        target = await self._channel_named(channel)
+        msg = await target.send(embed=to_discord_embed(embed), view=buttons_view(buttons))
+        return msg.id
+
+    async def edit_embed(self, channel: str, message_id: int, embed: EmbedData,
+                         buttons: list[tuple[str, str]] | None = None) -> None:
+        target = await self._channel_named(channel)
+        msg = await target.fetch_message(message_id)
+        await msg.edit(content=None, embed=to_discord_embed(embed), view=buttons_view(buttons))
 
     # --- eventos ----------------------------------------------------------
     async def on_ready(self) -> None:
