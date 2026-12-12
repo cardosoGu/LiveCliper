@@ -111,7 +111,7 @@ async def amain() -> None:
         if bot is not None:
             from .control.discord_bot import DiscordApprovalTransport
 
-            approval_transport = DiscordApprovalTransport(bot)
+            approval_transport = DiscordApprovalTransport(bot, cfg.discord_approval_role_id)
         else:
             approval_transport = LogApprovalTransport()
         desk = ApprovalDesk(db, runtime, approval_transport, scheduler.ensure_rendered,

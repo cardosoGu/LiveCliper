@@ -18,11 +18,12 @@ class Msg:
 
 class Chan:
     def __init__(self):
-        self.sent, self.msgs = [], {}
+        self.sent, self.msgs, self.contents = [], {}, []
 
     async def send(self, content=None, **kw):
         m = Msg(500 + len(self.sent))
         self.sent.append(kw)
+        self.contents.append(content)
         self.msgs[m.id] = m
         return m
 
@@ -115,3 +116,31 @@ async def test_log_transport_implements_record_methods():
     await t.delete_card(1)
     assert await t.post_record("aprovados", EmbedData(title="x"), 7) == 0
     await t.edit_record("aprovados", 1, EmbedData(title="x"), 7)
+
+
+async def test_card_with_buttons_mentions_the_approval_role():
+    t, chans = make_transport()
+    t.role_id = 99
+    await t.post("Clipe @everyone <@&1>", None, None, 7, True)
+    chan = chans["para-aprovar"]
+    assert chan.contents[0] == "<@&99>\nClipe @everyone <@&1>"
+    allowed = chan.sent[0]["allowed_mentions"]  # só o cargo notifica, nada vindo do título
+    assert [r.id for r in allowed.roles] == [99]
+    assert allowed.everyone is False and allowed.users is False
+
+
+async def test_series_parts_without_buttons_do_not_mention():
+    t, chans = make_transport()
+    t.role_id = 99
+    await t.post("Parte 2", None, None, 8, False)
+    chan = chans["para-aprovar"]
+    assert chan.contents[0] == "Parte 2"
+    assert not chan.sent[0]["allowed_mentions"].roles
+
+
+async def test_card_without_configured_role_mentions_nobody():
+    t, chans = make_transport()
+    await t.post("Clipe", None, None, 7, True)
+    chan = chans["para-aprovar"]
+    assert chan.contents[0] == "Clipe"
+    assert chan.sent[0]["allowed_mentions"].everyone is False

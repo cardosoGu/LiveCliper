@@ -717,8 +717,9 @@ class DiscordApprovalTransport:
     """Cards do #para-aprovar. Os botões são tratados em DiscordBot.on_interaction pelo
     custom_id, então continuam funcionando depois de um reinício do app."""
 
-    def __init__(self, bot: DiscordBot):
+    def __init__(self, bot: DiscordBot, role_id: int = 0):
         self.bot = bot
+        self.role_id = role_id  # cargo marcado em cada card novo (0 = ninguém)
 
     @staticmethod
     def _view(candidate_id: int) -> discord.ui.View:
@@ -745,6 +746,14 @@ class DiscordApprovalTransport:
             kwargs["file"] = discord.File(str(video))
         if buttons:
             kwargs["view"] = self._view(candidate_id)
+        roles = []
+        # na série, só o card com os botões marca
+        if self.role_id and buttons:
+            body = f"<@&{self.role_id}>\n{body}"
+            roles = [discord.Object(id=self.role_id)]
+        # o título vem do vídeo e da IA: nada nele pode notificar alguém
+        kwargs["allowed_mentions"] = discord.AllowedMentions(
+            everyone=False, users=False, roles=roles)
         msg = await channel.send(body[:2000], **kwargs)
         return msg.id
 

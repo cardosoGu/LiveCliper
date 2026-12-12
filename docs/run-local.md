@@ -2,22 +2,19 @@
 
 ## 1. Pré-requisitos
 - **Docker Desktop** instalado e aberto.
-- Para cortes longos: desative a suspensão do Windows (Configurações → Sistema → Energia → "Nunca") para o app não parar no meio.
+- Para vídeos longos: desative a suspensão do Windows (Configurações → Sistema → Energia → "Nunca") para o app não parar no meio.
 
 ## 2. Configurar
 ```bash
 cp .env.example .env
 ```
-Abra o `.env` e preencha as chaves. O mínimo para rodar o fluxo de aprovação é:
+Abra o `.env` e preencha as chaves (cada uma está comentada no arquivo). O mínimo para rodar o fluxo de aprovação é:
 - `GEMINI_API_KEY1` e `GROQ_API_KEY`
 - `DISCORD_BOT_TOKEN`, `DISCORD_CHANNEL_ID`, `DISCORD_ADMIN_USER_ID`
 
-Nota: as plataformas ligadas são controladas pelo `/plataforma` no Discord; `DRY_RUN=1` só faz todas começarem desligadas.
+Com `DRY_RUN=1`, todas as plataformas começam desligadas; depois, ligue pelo `#painel` ou com `/plataforma`.
 
 ## 3. Subir
-Atalho: `yarn dev` (sobe o docker e mostra os logs). Outros: `yarn stop`, `yarn logs`, `yarn restart`, `yarn test`.
-
-Ou direto:
 ```bash
 docker compose up -d --build
 ```
@@ -25,25 +22,37 @@ Acompanhar os logs:
 ```bash
 docker compose logs -f app
 ```
-Em ~1 minuto chega a mensagem "liveclips iniciado" no canal do Discord. Teste `/status` no canal.
+Em ~1 minuto chega a mensagem "liveclips iniciado" no Discord. Teste com `/status`.
 
 Parar: `docker compose down`. Banco e vídeos ficam em `./data` e sobrevivem a reinícios.
+
+Atalhos, se você tiver o yarn: `yarn dev` (sobe e mostra os logs), `yarn stop`, `yarn logs`, `yarn restart`, `yarn test`.
+
+O túnel da Cloudflare, usado para o Instagram baixar o vídeo, sobe junto no `docker-compose.yml`.
 
 ## 4. Como obter cada credencial
 
 ### Discord
 1. <https://discord.com/developers/applications> → New Application → aba **Bot** → Reset Token → copie para `DISCORD_BOT_TOKEN`.
-2. Aba **OAuth2 → URL Generator**: marque `bot` e `applications.commands`; em permissões marque *Send Messages*, *Attach Files*, *Use Slash Commands*, *Manage Channels* (Gerenciar canais) e *Manage Threads* (Gerenciar threads), para o bot criar os canais e as threads. Abra a URL gerada e adicione o bot ao seu servidor.
+2. Na mesma aba, ligue o **Message Content Intent**. Sem ele o bot não lê os links.
+3. Aba **OAuth2 → URL Generator**: marque `bot` e `applications.commands`; em permissões marque *Send Messages*, *Attach Files*, *Use Slash Commands*, *Manage Channels* (Gerenciar canais) e *Manage Threads* (Gerenciar threads), para o bot criar os canais e as threads. Abra a URL gerada e adicione o bot ao seu servidor.
+4. No Discord: Configurações → Avançado → **Modo Desenvolvedor**. Clique com o botão direito num canal → *Copiar ID* (`DISCORD_CHANNEL_ID`, que será o `#alertas`) e no seu usuário → *Copiar ID* (`DISCORD_ADMIN_USER_ID`).
 
-   Canais criados pelo bot: CONTROLE (#painel, #streamers), CLIPES (#gerar-clipes, #para-aprovar, #aprovados, #reprovados) e REGISTROS (#jobs, #alertas). O `DISCORD_CHANNEL_ID` é o #alertas.
-3. No Discord: Configurações → Avançado → **Modo Desenvolvedor**. Clique com o botão direito no canal → *Copiar ID* (`DISCORD_CHANNEL_ID`) e no seu usuário → *Copiar ID* (`DISCORD_ADMIN_USER_ID`).
-
-### Twitch (opcional)
-Só para cortar live em andamento da Twitch: em <https://dev.twitch.tv/console/apps> crie um app e coloque o Client ID e o Client Secret em `TWITCH_CLIENT_ID` e `TWITCH_CLIENT_SECRET`.
+Os outros canais o bot cria sozinho. Para usar canais seus, informe os IDs nas variáveis `DISCORD_*_CHANNEL_ID`.
 
 ### IA
 - Gemini: <https://aistudio.google.com/apikey>
 - Groq: <https://console.groq.com/keys>
+
+### Twitch (opcional)
+Só para cortar live em andamento da Twitch: em <https://dev.twitch.tv/console/apps> crie um app e coloque o Client ID e o Client Secret em `TWITCH_CLIENT_ID` e `TWITCH_CLIENT_SECRET`.
+
+### Plataformas
+| Plataforma | Situação sem auditoria | Variáveis |
+|---|---|---|
+| Instagram Reels | publica público (conta Profissional ligada a uma Página) | `IG_USER_ID`, `IG_ACCESS_TOKEN` |
+| TikTok | `TIKTOK_MODE=draft`: vai como **rascunho** no app | `TIKTOK_MODE`, `TIKTOK_CLIENT_KEY`, `_SECRET`, `_REFRESH_TOKEN` |
+| YouTube Shorts | `YT_MODE=private`: sobe como privado | `YT_MODE`, `YT_CLIENT_ID`, `_SECRET`, `_REFRESH_TOKEN` |
 
 ### Instagram
 1. A conta precisa ser **Business ou Creator** e estar ligada a uma **Página do Facebook**.
@@ -60,33 +69,11 @@ Só para cortar live em andamento da Twitch: em <https://dev.twitch.tv/console/a
    > O token vence em 60 dias: anote para renovar.
 
 ### TikTok / YouTube
-Ficam em `off` até as auditorias saírem. Depois, configure as chaves e mude o modo para `public`.
-Refresh tokens: `yarn tiktok` (com `TIKTOK_REDIRECT_URI` no `.env`, ou `yarn tiktok --redirect-uri URL`) e `yarn youtube` (precisam de `*_CLIENT_*` no `.env`).
-O TikTok também aceita `TIKTOK_MODE=draft`: o vídeo vai como rascunho no app do TikTok (precisa do scope `video.upload`).
+Ficam em `off` por padrão. Para usar, configure as chaves e escolha o modo (`TIKTOK_MODE`, `YT_MODE`); `public` só depois das auditorias.
 
-## 5. Aprovação e calibração
-1. Com `DRY_RUN=1` (todas as plataformas começam desligadas), mande alguns links e veja os cards no canal #para-aprovar (aprovar, ⚡ agora, editar ou descartar).
-2. Ligue as plataformas com `/plataforma`; só o que você aprova é publicado. Ajuste a nota mínima com `/min_score`.
-3. Calibre a IA com ~30 clipes rotulados (inclua spoiler, conteúdo impróprio, inglês e clipes chatos):
-   ```bash
-   uv run --env-file .env python scripts/calibrate_ai.py ./calibracao ./calibracao/labels.csv
-   ```
-   O objetivo é **zero falsos "publicar"**.
+Refresh tokens: `yarn tiktok` (com `TIKTOK_REDIRECT_URI` no `.env`, ou `yarn tiktok --redirect-uri URL`) e `yarn youtube` (precisam de `*_CLIENT_*` no `.env`). O rascunho do TikTok precisa do scope `video.upload`.
 
-## 6. Como usar: colar link → thread → #para-aprovar → publicar
-1. Em discord.com/developers → seu bot → Bot, ligue o **Message Content Intent** e reinicie o app.
-2. Cole no canal de links `link [instrução]` (ex.: um podcast do YouTube e o que você quer cortar).
-3. Acompanhe o progresso na thread "Cortes #N" que o bot abre na mensagem.
-4. Os cortes chegam no #para-aprovar, com o título do vídeo e o minuto. O limite de duração é `ONDEMAND_MAX_HOURS`.
-
-Links de live em andamento também funcionam: no YouTube corta do início da live até agora (ou só as últimas `ONDEMAND_MAX_HOURS` horas); na Twitch precisa de `TWITCH_CLIENT_ID`/`TWITCH_CLIENT_SECRET` e do VOD ligado; na Kick só depois que a live acabar.
-5. Aprove (ou ⚡ agora) e o clipe é publicado nas plataformas ligadas.
-
-## 7. Publicar de verdade
-- Teste 1 publicação real: ligue a plataforma com `/plataforma` no Discord (`DRY_RUN=0`), `docker compose up -d`, aprove 1 corte e apague pelo botão 🗑️ no Discord.
-- Emergência: `/pause` no Discord.
-
-### Vídeos com restrição de idade (ou "confirme que não é um robô")
+## 5. Vídeos com restrição de idade (ou "confirme que não é um robô")
 
 Alguns vídeos do YouTube (muita gameplay de GTA, por exemplo) exigem login. Para esses:
 
@@ -96,3 +83,16 @@ Alguns vídeos do YouTube (muita gameplay de GTA, por exemplo) exigem login. Par
 3. Mande o link de novo. Não precisa reiniciar o app.
 
 O arquivo dá acesso à conta: não compartilhe e não suba para o Git (a pasta `data/` já é ignorada).
+
+## 6. Calibrar antes de publicar
+1. Com `DRY_RUN=1`, mande alguns links e avalie os cards no `#para-aprovar`.
+2. Calibre a IA com ~30 clipes rotulados (inclua spoiler, conteúdo impróprio, inglês e clipes chatos):
+   ```bash
+   uv run --env-file .env python scripts/calibrate_ai.py ./calibracao ./calibracao/labels.csv
+   ```
+   O objetivo é **zero falsos "publicar"**.
+3. Ajuste a nota mínima pelo `#painel` ou com `/min_score`.
+
+## 7. Publicar de verdade
+- Ligue uma plataforma no `#painel` (ou com `/plataforma`), aprove 1 corte e confira o post. Para apagar, use o botão **🗑️ Apagar post**.
+- Emergência: `/pause` no Discord.

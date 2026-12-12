@@ -1,0 +1,79 @@
+# Como o LiveCliper funciona
+
+## Que links funcionam
+
+| Origem | Vídeo gravado | Live em andamento |
+|---|---|---|
+| YouTube | sim | sim |
+| Twitch | sim (VOD) | sim, se o canal salva VOD e há `TWITCH_CLIENT_ID`/`SECRET` |
+| Kick | sim (VOD) | não: mande o link do VOD quando a live acabar |
+
+Cada pedido processa até `ONDEMAND_MAX_HOURS` horas (padrão 4). Num vídeo gravado mais longo, o app
+usa o trecho com mais picos (ou o começo, se não houver sinais). Numa live, usa do início até agora,
+ou só as últimas horas. Para pegar o que veio depois numa live, mande o link de novo.
+
+## Do link ao card
+
+1. **Baixa o áudio e transcreve** (Whisper, via Groq).
+2. **Acha os picos** pelo volume (risada, grito, aplauso). Em vídeo gravado do YouTube, soma o
+   "Mais repetidos" e as reações no chat do replay.
+3. **Uma IA de texto escolhe os assuntos**, marcando começo e fim.
+4. **Ajusta o corte**: o Gemini ouve o trecho, e as bordas caem em frase ou pausa, sem cortar
+   palavra. Cada corte tem de 15 a 60 s; uma história maior pode virar **série de 2 partes**.
+5. **Avalia em vídeo** (Gemini): nota de 0 a 10, segurança, título, legenda, hashtags e
+   enquadramento.
+6. **Monta o vertical** 1080×1920 (webcam e tela, só webcam, podcast ou tela cheia), com legenda
+   palavra a palavra e título animado.
+
+Só os melhores de cada pedido (5 por padrão) vão para o `#para-aprovar`. Os demais que passaram da
+nota ficam na **reserva** por 7 dias: use o botão **📦 Ver reserva** no cartão do `#jobs`.
+
+Com `DISCORD_APPROVAL_ROLE_ID` no `.env`, cada card novo marca esse cargo (numa série, só o card com
+os botões). Marcar o cargo não dá permissão para aprovar.
+
+Cada etapa fica salva, então um reinício continua de onde parou. Se a IA ou o Groq estiverem
+indisponíveis, o pedido espera e segue sozinho.
+
+## Depois da sua decisão
+
+- Aprovados vão para o `#aprovados`, onde aparecem os links publicados e o botão **🗑️ Apagar post**.
+- Descartados vão para o `#reprovados`, com o motivo.
+- Se uma plataforma falhar, aparece **🔁** para reenviar só para ela.
+- Numa série, um card vale para as duas partes. A última é publicada primeiro.
+
+O horário de agendamento usa o fuso de São Paulo e aceita, por exemplo, `21:30`, `amanhã 18:00` ou
+`12/12 18:00`.
+
+## Discord
+
+Os canais são criados pelo bot:
+
+- **CONTROLE:** `#painel`, `#streamers`
+- **CLIPES:** `#gerar-clipes`, `#para-aprovar`, `#aprovados`, `#reprovados`
+- **REGISTROS:** `#jobs` (um cartão por pedido), `#alertas` (avisos e erros)
+
+No `#painel` você pausa as publicações, liga ou desliga cada plataforma, escolhe a nota mínima e
+quantos cortes chegam por pedido.
+
+No `#streamers` você cadastra canais e descreve o que rende corte em cada um. A IA usa isso ao
+escolher e avaliar.
+
+Comandos (só o admin): `/status`, `/pause`, `/resume`, `/min_score N`, `/plataforma nome on|off`.
+
+## Dados
+
+Tudo fica em `data/` (banco SQLite, vídeos e cookies). Vídeos com mais de 48 h são apagados
+sozinhos, exceto os que ainda aguardam aprovação ou publicação.
+
+## Código
+
+```
+src/liveclips/
+  main.py       liga tudo e mantém cada parte viva
+  core/         configuração, banco, modelos, crédito ao criador
+  ondemand/     do link ao corte: download, transcrição, picos, assuntos, bordas, fila
+  ai/           avaliação em vídeo, IA de texto, gosto do admin, streamers
+  processing/   pipeline de avaliação, render vertical, legendas, limpeza
+  publishing/   agendador, Instagram, TikTok, YouTube, servidor de mídia
+  control/      bot do Discord, aprovação, painel
+```

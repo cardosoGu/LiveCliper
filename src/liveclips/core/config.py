@@ -30,6 +30,7 @@ class Settings:
     discord_admin_user_id: int
     discord_upload_limit_mb: float
     discord_approval_channel_id: int
+    discord_approval_role_id: int
     discord_panel_channel_id: int
     discord_links_channel_id: int
     discord_streamers_channel_id: int
@@ -114,6 +115,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         discord_admin_user_id=i("DISCORD_ADMIN_USER_ID", 0),
         discord_upload_limit_mb=f("DISCORD_UPLOAD_LIMIT_MB", 10.0),
         discord_approval_channel_id=i("DISCORD_APPROVAL_CHANNEL_ID", 0),
+        discord_approval_role_id=i("DISCORD_APPROVAL_ROLE_ID", 0),
         discord_panel_channel_id=i("DISCORD_PANEL_CHANNEL_ID", 0),
         discord_links_channel_id=i("DISCORD_LINKS_CHANNEL_ID", 0),
         discord_streamers_channel_id=i("DISCORD_STREAMERS_CHANNEL_ID", 0),

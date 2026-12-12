@@ -35,6 +35,11 @@ _FRIENDLY = [
 ]
 
 
+# Sem faixa só de áudio (Kick, por ex.) cai no menor vídeo: o áudio vira MP3 de 48 kbps de
+# qualquer jeito e baixar o vídeo em alta qualidade só gasta tempo e disco.
+_AUDIO_FORMAT = "bestaudio/worst"
+
+
 def configure(cookies_file: Path | None) -> None:
     """Aponta o arquivo de cookies (chamado uma vez na partida)."""
     global COOKIES_FILE
@@ -128,26 +133,44 @@ async def download_audio(url: str, dest: Path, run=run, start: float | None = No
                          http: httpx.AsyncClient | None = None) -> Path:
     """Só o áudio, já em MP3 mono 16 kHz 48 kbps (o formato que a transcrição usa).
 
-    Com start/end baixa só essa janela (segundos); com live=True (YouTube) baixa os
-    fragmentos numerados da live a partir do início (o yt-dlp não corta esse caso)."""
+    Com start/end devolve só essa janela (segundos): baixa o áudio inteiro e corta aqui,
+    porque o --download-sections do yt-dlp baixa a ~2x o tempo real. Com live=True
+    (YouTube) baixa os fragmentos numerados da live a partir do início."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     if live:
         from . import ytlive
         async with _client(http) as c:
             return await ytlive.download_live_audio(url, dest, start or 0.0, end or 0.0, c,
                                                     run=run)
-    # Sem faixa só de áudio (Kick, por ex.) cai no menor vídeo: o áudio vira MP3 de 48 kbps
-    # de qualquer jeito e baixar o vídeo em alta qualidade só gasta tempo e disco.
-    opts: list[str] = []
     if start is not None and end is not None:
-        opts += ["--download-sections", f"*{start:.2f}-{end:.2f}"]
-    await run(*_yt("yt-dlp", "--no-playlist", "--quiet", "-f", "bestaudio/worst", "-x",
+        return await _download_audio_window(url, dest, start, end, run)
+    await run(*_yt("yt-dlp", "--no-playlist", "--quiet", "-f", _AUDIO_FORMAT, "-x",
               "--audio-format", "mp3", "--audio-quality", "48K", "--postprocessor-args",
-              "ffmpeg:-ac 1 -ar 16000 -b:a 48k", *opts,
+              "ffmpeg:-ac 1 -ar 16000 -b:a 48k",
               "-o", str(dest.with_suffix(".%(ext)s")), "--", url), timeout=3600)
     out = dest.with_suffix(".mp3")
     if not out.exists():
         raise MediaError("download do áudio não gerou arquivo")
+    return out
+
+
+async def _download_audio_window(url: str, dest: Path, start: float, end: float, run) -> Path:
+    stem = f"{dest.stem}.full"
+    await run(*_yt("yt-dlp", "--no-playlist", "--quiet", "-f", _AUDIO_FORMAT,
+              "-o", str(dest.with_name(f"{stem}.%(ext)s")), "--", url), timeout=3600)
+    full = next((p for p in dest.parent.glob(f"{stem}.*") if p.suffix != ".part"), None)
+    if full is None:
+        raise MediaError("download do áudio não gerou arquivo")
+    out = dest.with_suffix(".mp3")
+    # corta num temporário: um audio.mp3 pela metade seria tratado como pronto pelo job
+    tmp = dest.with_name(f"{dest.stem}.cut.mp3")
+    await run("ffmpeg", "-y", "-loglevel", "error", "-ss", f"{start:.2f}", "-i", str(full),
+              "-t", f"{end - start:.2f}", "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k",
+              str(tmp), timeout=3600)
+    if not tmp.exists():
+        raise MediaError("corte do áudio não gerou arquivo")
+    tmp.replace(out)
+    full.unlink()
     return out
 
 
@@ -200,10 +223,14 @@ def _parse_chat_file(path: Path) -> list[float]:
 
 async def fetch_youtube_chat(url: str, work_dir: Path, run=run) -> list[float]:
     """Chat do replay (só YouTube). Sem chat ou com erro: lista vazia (o sinal é opcional)."""
+    path = work_dir / "chat.live_chat.json"
     try:
-        await run(*_yt("yt-dlp", "--no-playlist", "--quiet", "--skip-download", "--write-subs",
-                  "--sub-langs", "live_chat", "-o", str(work_dir / "chat"), "--", url), timeout=1800)
-        path = work_dir / "chat.live_chat.json"
+        # o vídeo longo pede o chat duas vezes (janela e picos); o yt-dlp só usa o nome
+        # final quando termina, então um arquivo presente está completo
+        if not path.exists():
+            await run(*_yt("yt-dlp", "--no-playlist", "--quiet", "--skip-download",
+                      "--write-subs", "--sub-langs", "live_chat", "-o", str(work_dir / "chat"),
+                      "--", url), timeout=1800)
         if not path.exists():
             return []
         return await asyncio.to_thread(_parse_chat_file, path)  # replay grande: fora do loop
