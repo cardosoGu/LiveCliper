@@ -39,6 +39,7 @@ O túnel da Cloudflare, usado para o Instagram baixar o vídeo, sobe junto no `d
 4. No Discord: Configurações → Avançado → **Modo Desenvolvedor**. Clique com o botão direito num canal → *Copiar ID* (`DISCORD_CHANNEL_ID`, que será o `#alertas`) e no seu usuário → *Copiar ID* (`DISCORD_ADMIN_USER_ID`).
 
 Os outros canais o bot cria sozinho. Para usar canais seus, informe os IDs nas variáveis `DISCORD_*_CHANNEL_ID`.
+Cartão "Seguir" nos vídeos (opcional): `FOLLOW_HANDLE` com o nome do canal e a foto em `data/logo.png`.
 
 ### IA
 - Gemini: <https://aistudio.google.com/apikey>

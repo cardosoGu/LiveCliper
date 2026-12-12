@@ -49,6 +49,9 @@ class Settings:
     yt_client_id: str
     yt_client_secret: str
     yt_refresh_token: str
+    # cartão "seguir" no vídeo (vazio = sem cartão)
+    follow_handle: str
+    follow_logo: str
     # ajustes
     ai_daily_budget: int
     ai_top_n: int
@@ -133,6 +136,8 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         yt_client_id=s("YT_CLIENT_ID"),
         yt_client_secret=s("YT_CLIENT_SECRET"),
         yt_refresh_token=s("YT_REFRESH_TOKEN"),
+        follow_handle=s("FOLLOW_HANDLE").lstrip("@"),
+        follow_logo=s("FOLLOW_LOGO", f"{s('DATA_DIR', '/data')}/logo.png"),
         ai_daily_budget=i("AI_DAILY_BUDGET", 300),
         ai_top_n=i("AI_TOP_N", 5),
         ai_min_score=f("AI_MIN_SCORE", 7.0),

@@ -22,8 +22,16 @@ ou só as últimas horas. Para pegar o que veio depois numa live, mande o link d
    palavra. Cada corte tem de 15 a 60 s; uma história maior pode virar **série de 2 partes**.
 5. **Avalia em vídeo** (Gemini): nota de 0 a 10, segurança, título, legenda, hashtags e
    enquadramento.
-6. **Monta o vertical** 1080×1920 (webcam e tela, só webcam, podcast ou tela cheia), com legenda
-   palavra a palavra e título animado.
+6. **Monta o vertical** 1080×1920, com legenda palavra a palavra e uma faixa vermelha com o
+   título:
+   - **com tela** (jogo, vídeo, live pix): webcam em cima e tela embaixo, ou tela cheia; a faixa
+     sai depois de 5 s;
+   - **só câmera** (IRL, podcast) ou tela sem importância: o vídeo, largo, entre bordas
+     desfocadas, com a faixa o clipe inteiro;
+   - **cartão "Seguir"** com a foto e o nome do seu canal, por 3 s depois do começo
+     (`FOLLOW_HANDLE` e `data/logo.png`; sem `FOLLOW_HANDLE`, não aparece).
+
+   Título, legenda e cartão ficam fora do topo e da base, que os apps cobrem com botões e descrição.
 
 Só os melhores de cada pedido (5 por padrão) vão para o `#para-aprovar`. Os demais que passaram da
 nota ficam na **reserva** por 7 dias: use o botão **📦 Ver reserva** no cartão do `#jobs`.

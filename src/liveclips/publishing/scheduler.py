@@ -15,6 +15,7 @@ from ..core.models import Candidate, State
 from ..core.timeutil import local_day, utcnow
 from ..core.credits import credit_text
 from ..processing.ffmpeg import render_final
+from ..processing.overlays import Follow
 from .caption import build_caption, series_title
 from .platforms.base import PublishJob
 
@@ -254,7 +255,7 @@ class Scheduler:
 
     async def ensure_rendered(self, c: Candidate, verdict: Verdict) -> bool:
         """Render final só dos aprovados: tela dividida (webcam em cima, jogo embaixo),
-        legenda na emenda e título-gancho animado. Falhando, o clipe vai para `failed`."""
+        legenda, faixa do título e cartão de seguir. Falhando, o clipe vai para `failed`."""
         if (c.vertical_path and Path(c.vertical_path).name == "final.mp4"
                 and Path(c.vertical_path).exists()):
             return True  # já renderizado (nova tentativa ou card já postado)
@@ -270,8 +271,8 @@ class Scheduler:
                 raw, raw.with_name("final.mp4"), credit_text(c.platform, c.channel),
                 raw.with_name("subs.ass"), verdict.title, verdict.facecam,
                 series=(c.part, c.parts) if c.series_id else None,
-                layout=verdict.layout, subject=verdict.subject,
-                screen_relevant=verdict.screen_relevant))
+                layout=verdict.layout, screen_relevant=verdict.screen_relevant,
+                follow=Follow(self.cfg.follow_handle, Path(self.cfg.follow_logo))))
         except Exception as e:
             log.warning("render final falhou em %s: %s", c.clip_id, e)
             c.state, c.reason = State.FAILED, f"render final: {e}"[:500]

@@ -60,7 +60,7 @@ async def test_render_vertical_and_frames(tmp_path: Path):
 
 
 def test_wrap_title():
-    from liveclips.processing.ffmpeg import wrap_title
+    from liveclips.processing.overlays import wrap_title
 
     assert wrap_title("Ele caiu do prédio 😂") == ["Ele caiu do prédio"]
     assert wrap_title("Aula de biologia virou experimento maluco") == [
@@ -69,21 +69,7 @@ def test_wrap_title():
     assert wrap_title("🔥🔥") == []
 
 
-def test_title_ass_pop_hold_and_fade():
-    from liveclips.processing.ffmpeg import title_ass
-
-    ass = title_ass("Ele vai conseguir sair dessa? 😱", 384)
-    [line] = [ln for ln in ass.splitlines() if ln.startswith("Dialogue:")]
-    assert line.startswith("Dialogue: 1,0:00:00.00,0:00:05.40,Title,")
-    assert r"\an5\pos(540,384)" in line
-    assert r"\fscx60\fscy60\t(0,200,\fscx108\fscy108)\t(200,300,\fscx100\fscy100)" in line
-    assert r"\fad(120,400)" in line  # sai entre 5,0 e 5,4 s
-    assert r"{\c&H00FFFFFF&}ELE VAI CONSEGUIR\N{\c&H0000D4FF&}SAIR DESSA?" in line
-    assert "Montserrat Black" in ass and "😱" not in ass
-    assert title_ass("🔥", 384) is None
-
-
-def test_split_filter_with_facecam_blurs_only_the_webcam_band():
+def test_split_filter_with_facecam_stacks_cam_and_game():
     from liveclips.ai.verdict import FaceCam
     from liveclips.processing.ffmpeg import split_filter
     from liveclips.processing.layout import split_layout
@@ -92,24 +78,36 @@ def test_split_filter_with_facecam_blurs_only_the_webcam_band():
     g = split_filter(lay, "twitch.tv/a", "/w/subs_final.ass", "/w/title.ass")
     assert f"[c0]{lay.cam.crop()},scale=1080:768" in g
     assert f"[g0]{lay.game.crop()},scale=1080:1152" in g
-    assert "[camb]trim=end=5.5,crop=1080:768:0:0,boxblur" in g
-    assert "colorchannelmixer=rr=0.45" in g  # escurece ~55%
-    assert "fade=t=in:st=0:d=0.3:alpha=1" in g and "fade=t=out:st=5.0:d=0.4:alpha=1" in g
-    assert "overlay=0:0:eof_action=pass[camf]" in g and "vstack=inputs=2" in g
-    assert "text='twitch.tv/a'" in g and "y=h-110" in g
+    assert "vstack=inputs=2" in g and "boxblur" not in g
+    assert "text='twitch.tv/a'" in g and f"y={lay.credit_y}" in g
     assert g.index("subs_final.ass") < g.index("title.ass") and g.endswith("[v]")
 
 
-def test_split_filter_without_facecam_or_title():
+def test_split_filter_without_facecam():
     from liveclips.processing.ffmpeg import split_filter
     from liveclips.processing.layout import split_layout
 
-    lay = split_layout(1920, 1080, None)
-    with_title = split_filter(lay, "twitch.tv/a", None, "/w/title.ass")
-    assert "scale=1080:1920" in with_title and "vstack" not in with_title
-    assert "crop=1080:640:0:0,boxblur" in with_title  # terço de cima do jogo
-    plain = split_filter(lay, "twitch.tv/a", None, None)
-    assert "boxblur" not in plain and "subtitles" not in plain
+    g = split_filter(split_layout(1920, 1080, None), "twitch.tv/a", None, None)
+    assert "scale=1080:1920" in g and "vstack" not in g
+    assert "boxblur" not in g and "subtitles" not in g
+
+
+def test_framed_filter_puts_the_video_over_a_blurred_background():
+    from liveclips.processing.ffmpeg import framed_filter
+    from liveclips.processing.layout import framed_layout
+
+    lay = framed_layout(1920, 1080, None)
+    g = framed_filter(lay, "twitch.tv/a", "/w/subs_final.ass", "/w/title.ass")
+    assert "boxblur" in g and f"{lay.src.crop()},scale=1080:900" in g
+    assert "overlay=0:390" in g and f"y={lay.credit_y}" in g and g.endswith("[v]")
+
+
+def test_avatar_is_overlaid_only_while_the_card_is_on_screen():
+    from liveclips.processing.ffmpeg import with_avatar
+
+    g = with_avatar("[0:v]null[v]", 1462, 6.0, 9.2)
+    assert g.startswith("[0:v]null[base]") and "[1:v]" in g
+    assert "between(t,6.00,9.20)" in g and g.endswith("[v]")
 
 
 @needs_ffmpeg
@@ -158,6 +156,26 @@ async def _real_render(tmp_path: Path, size: str, **kwargs):
     assert dims.strip() == "1080,1920"
     assert 7.5 < await probe_duration(out) < 8.5
     return out
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("size", ["1920x1080", "1080x1920"])
+async def test_render_split_real_ffmpeg_framed(tmp_path: Path, size):
+    await _real_render(tmp_path, size, layout="podcast", screen_relevant=False)
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("has_logo", [True, False])
+async def test_render_split_real_ffmpeg_follow_card(tmp_path: Path, has_logo):
+    from liveclips.processing.overlays import Follow
+
+    logo = tmp_path / "logo.png"
+    if has_logo:
+        await run("ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=orange:s=300x300",
+                  "-frames:v", "1", str(logo))
+    out = await _real_render(tmp_path, "1920x1080", follow=Follow("fenix.clipes", logo),
+                             series=(1, 2), layout="podcast", screen_relevant=False)
+    assert (out.parent / "follow.ass").exists()
 
 
 @needs_ffmpeg
@@ -225,17 +243,6 @@ async def test_cleanup_loop_reads_protected_in_the_loop_thread(tmp_path: Path):
     assert seen and seen[0] == main
 
 
-def test_cam_only_filter_blurs_background_and_centers_the_cam():
-    from liveclips.ai.verdict import FaceCam
-    from liveclips.processing.ffmpeg import cam_only_filter
-    from liveclips.processing.layout import cam_only_layout
-
-    lay = cam_only_layout(1920, 1080, FaceCam(x=0.0, y=0.05, w=0.3, h=0.4))
-    g = cam_only_filter(lay, "twitch.tv/a", "/w/subs_final.ass", "/w/title.ass")
-    assert "boxblur" in g and "overlay=0:(H-h)/2" in g and lay.cam.crop() in g
-    assert g.count("subtitles=") == 2 and g.endswith("[v]")
-
-
 async def test_render_split_face_check_failure_keeps_title_and_series_badge(tmp_path: Path, monkeypatch):
     """Rosto fora do recorte: refaz em tela cheia (sem recorte de webcam) mantendo título e selo,
     em vez de levantar e perder os dois no layout simples."""
@@ -275,3 +282,34 @@ async def test_render_split_face_check_failure_keeps_title_and_series_badge(tmp_
     assert (tmp_path / "title.ass").exists() and (tmp_path / "series.ass").exists()
     assert graph == split_filter(split_layout(1920, 1080, None), "credito", None, ttl,
                                  extra_ass=[ser])
+
+
+async def test_render_split_camera_only_skips_face_check_and_keeps_the_banner(tmp_path: Path, monkeypatch):
+    """Só câmera: mostra o quadro largo; um quadro sem rosto (mar, peixe) não pode dar zoom."""
+    from liveclips.processing import ffmpeg as ff
+
+    calls: list[tuple] = []
+
+    async def fake_run(*args, **kw):
+        calls.append(args)
+
+    async def fake_dims(_src):
+        return 1920, 1080
+
+    async def fake_duration(_src):
+        return 20.0
+
+    async def no_face(_src, _region):
+        raise AssertionError("não devia conferir rosto")
+
+    monkeypatch.setattr(ff, "run", fake_run)
+    monkeypatch.setattr(ff, "probe_dimensions", fake_dims)
+    monkeypatch.setattr(ff, "probe_duration", fake_duration)
+    monkeypatch.setattr(ff, "face_in_crop", no_face)
+
+    await ff.render_split(tmp_path / "raw.mp4", tmp_path / "final.mp4", "credito", None,
+                          "O PEIXE", None, layout="podcast", screen_relevant=False)
+
+    graph = calls[0][calls[0].index("-filter_complex") + 1]
+    assert "crop=1296:1080:312:0" in graph
+    assert "0:00:20.00" in (tmp_path / "title.ass").read_text(encoding="utf-8")  # faixa fixa
