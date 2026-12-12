@@ -1,8 +1,11 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from liveclips.ondemand.ingest import (download_audio, download_section, parse_live_chat,
                                        parse_metadata, probe)
+from liveclips.processing.ffmpeg import MediaError
 
 
 def info(**kw):
@@ -149,8 +152,6 @@ async def test_window_flags_and_live_delegates_to_ytlive(tmp_path, monkeypatch):
         out.write_bytes(b"x")
         return ""
 
-    await download_audio("u", tmp_path / "a.mp3", run=run, start=0, end=7200.5)
-    assert "*0.00-7200.50" in calls[-1] and "--live-from-start" not in calls[-1]
     await download_audio("u", tmp_path / "b.mp3", run=run)
     assert "--download-sections" not in calls[-1] and "--live-from-start" not in calls[-1]
 
@@ -173,3 +174,54 @@ async def test_window_flags_and_live_delegates_to_ytlive(tmp_path, monkeypatch):
     await download_section("u", 10, 40, tmp_path / "raw.mp4", run=run, live=True, http=sentinel)
     assert len(calls) == n  # nenhum yt-dlp de download
     assert seen == [("audio", "u", 0, 60, sentinel), ("section", "u", 10, 40, sentinel)]
+
+
+async def test_audio_window_downloads_everything_and_cuts_locally(tmp_path):
+    # --download-sections baixa a ~2x o tempo real e estourava o timeout em vídeos longos
+    calls = []
+
+    async def run(*cmd, timeout=300):
+        calls.append(cmd)
+        if cmd[0] == "yt-dlp":
+            Path(cmd[cmd.index("-o") + 1].replace("%(ext)s", "webm")).write_bytes(b"full")
+        else:
+            Path(cmd[-1]).write_bytes(b"cut")
+        return ""
+
+    out = await download_audio("u", tmp_path / "audio.mp3", run=run, start=333, end=14733)
+    download, cut = calls
+    assert "--download-sections" not in download and "-x" not in download
+    assert download[-2:] == ("--", "u")
+    assert cut[0] == "ffmpeg"
+    assert cut[cut.index("-ss") + 1] == "333.00" and cut[cut.index("-t") + 1] == "14400.00"
+    assert cut.index("-ss") < cut.index("-i")  # busca rápida, sem decodificar o começo
+    assert out == tmp_path / "audio.mp3" and out.read_bytes() == b"cut"
+    assert [p.name for p in tmp_path.iterdir()] == ["audio.mp3"]  # o áudio inteiro é apagado
+
+
+async def test_interrupted_audio_cut_leaves_no_audio_file(tmp_path):
+    # o job considera pronto qualquer audio.mp3 que exista
+    async def run(*cmd, timeout=300):
+        if cmd[0] == "yt-dlp":
+            Path(cmd[cmd.index("-o") + 1].replace("%(ext)s", "webm")).write_bytes(b"full")
+            return ""
+        Path(cmd[-1]).write_bytes(b"pela metade")
+        raise MediaError("ffmpeg: tempo esgotado")
+
+    with pytest.raises(MediaError):
+        await download_audio("u", tmp_path / "audio.mp3", run=run, start=0, end=60)
+    assert not (tmp_path / "audio.mp3").exists()
+
+
+async def test_fetch_youtube_chat_reuses_downloaded_replay(tmp_path):
+    from liveclips.ondemand import ingest
+    calls = []
+
+    async def run(*cmd, timeout=300):
+        calls.append(cmd)
+        (tmp_path / "chat.live_chat.json").write_text("lixo\n", encoding="utf-8")
+        return ""
+
+    await ingest.fetch_youtube_chat("u", tmp_path, run=run)
+    await ingest.fetch_youtube_chat("u", tmp_path, run=run)
+    assert len(calls) == 1
