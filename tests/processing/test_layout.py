@@ -1,6 +1,9 @@
+import pytest
+
 from liveclips.ai.verdict import FaceCam
-from liveclips.processing.layout import (CAM_H, GAME_H, Rect, cam_crop, cam_only_layout,
-                                         effective_layout, game_crop, split_layout)
+from liveclips.processing.layout import (CAM_H, FRAME_H, FRAME_Y, GAME_H, Rect, cam_crop, cam_rect,
+                                         effective_layout, framed_layout, game_crop,
+                                         split_layout)
 
 
 def overlaps(r: Rect, fc: FaceCam, w: int, h: int) -> bool:
@@ -47,58 +50,57 @@ def test_layout_without_facecam_is_full_screen_center_zoom():
     assert lay.cam is None
     assert lay.game.h == 1080 and abs(lay.game.w / lay.game.h - 1080 / 1920) < 0.01
     assert abs(lay.game.x + lay.game.w / 2 - 960) <= 1  # zoom no centro
-    assert lay.blur_h == 640 and lay.title_y == 320  # desfoque no terço de cima
+    assert lay.title_y == 340  # faixa no alto, abaixo da barra dos apps
 
 
 def test_layout_with_facecam_puts_caption_on_the_seam():
     lay = split_layout(1920, 1080, FaceCam(x=0.78, y=0.0, w=0.22, h=0.28))
-    assert lay.cam is not None and lay.caption_y == CAM_H and lay.blur_h == CAM_H
-    assert lay.title_y == CAM_H // 2
+    assert lay.cam is not None and lay.caption_y == CAM_H
+    assert lay.title_y > CAM_H  # a faixa fica no alto do jogo, sem tampar o rosto
+    assert lay.card_y < 1520 and lay.credit_y < 1520  # fora da área que a descrição cobre
 
 
-def test_podcast_layout_centers_on_subject_inside_frame():
-    from liveclips.processing.layout import FULL_CAPTION_Y, podcast_layout
-
-    lay = podcast_layout(1920, 1080, FaceCam(x=0.6, y=0.2, w=0.2, h=0.4))  # centro x=0.7
-    assert lay.cam is None and lay.game.h == 1080 and lay.game.w == 606
-    assert abs(lay.game.x + lay.game.w / 2 - 0.7 * 1920) <= 2
-    assert inside(lay.game, 1920, 1080)
-    assert lay.caption_y == FULL_CAPTION_Y and lay.title_y == 320 and lay.blur_h == 640
+def test_framed_layout_shows_a_wide_center_crop_inside_the_safe_area():
+    lay = framed_layout(1920, 1080, None)
+    assert (lay.src.w, lay.src.h) == (1296, 1080) and lay.src.x == 312
+    assert (lay.w, lay.h, lay.x, lay.y) == (1080, FRAME_H, 0, FRAME_Y)
+    assert lay.y + lay.h < lay.caption_y < lay.card_y < 1520
+    assert lay.credit_y < lay.y + lay.h  # crédito dentro do vídeo
 
 
-def test_podcast_layout_without_subject_is_centered():
-    from liveclips.processing.layout import podcast_layout
-
-    lay = podcast_layout(1920, 1080, None)
-    assert abs(lay.game.x + lay.game.w / 2 - 960) <= 2
-
-
-def test_podcast_layout_subject_on_the_edge_is_clamped():
-    from liveclips.processing.layout import podcast_layout
-
-    left = podcast_layout(1920, 1080, FaceCam(x=0.0, y=0.2, w=0.1, h=0.3))
-    right = podcast_layout(1920, 1080, FaceCam(x=0.9, y=0.2, w=0.1, h=0.3))
-    assert left.game.x == 0
-    assert right.game.x + right.game.w == 1920
+def test_framed_layout_keeps_the_whole_portrait_video():
+    lay = framed_layout(1080, 1920, None)
+    assert (lay.src.w, lay.src.h) == (1080, 1920)  # nada de cabeça cortada
+    assert lay.h == FRAME_H and lay.w < 1080 and lay.x == (1080 - lay.w) // 2
 
 
-def test_effective_layout_decision_table():
-    fc = FaceCam(x=0.0, y=0.05, w=0.3, h=0.4)
-    assert effective_layout("podcast", fc, True) == "game"      # reação a vídeo/live pix: tela vale
-    assert effective_layout("game", fc, False) == "cam_only"    # tela irrelevante: só a câmera
-    assert effective_layout("podcast", None, False) == "podcast"
-    assert effective_layout("game", None, True) == "game"
-    assert effective_layout("podcast", fc, None) == "podcast"   # veredito antigo: como antes
-    assert effective_layout("game", fc, None) == "game"
+def test_framed_layout_of_a_webcam_fits_the_same_slot():
+    cam = cam_rect(1920, 1080, FaceCam(x=0.0, y=0.05, w=0.3, h=0.4))
+    lay = framed_layout(1920, 1080, cam)
+    assert lay.src == cam and lay.w <= 1080 and lay.h <= FRAME_H
+    assert lay.y >= FRAME_Y and lay.y + lay.h <= FRAME_Y + FRAME_H
 
 
-def test_cam_only_adds_padding_and_stays_inside_the_frame():
-    fc = FaceCam(x=0.0, y=0.05, w=0.3, h=0.4)  # 576 px de largura em 1920x1080
-    lay = cam_only_layout(1920, 1080, fc)
-    assert lay is not None and inside(lay.cam, 1920, 1080)
-    assert lay.cam.w >= 576 and lay.cam.x == 0
-    assert lay.cam.w % 2 == 0 and lay.cam.h % 2 == 0
+@pytest.mark.parametrize("layout,has_cam,screen,expected", [
+    ("podcast", True, True, "game"),       # reação a vídeo/live pix: a tela vale
+    ("game", True, False, "cam_only"),     # tela sem importância: só a webcam
+    ("podcast", True, False, "framed"),    # só câmera: a "webcam" marcada é inventada
+    ("podcast", False, False, "framed"),
+    ("game", False, False, "framed"),      # tela sem importância, sem webcam
+    ("game", False, True, "game"),
+    ("podcast", True, None, "framed"),     # veredito antigo: vale o layout
+    ("game", True, None, "game"),
+])
+def test_effective_layout_decision_table(layout, has_cam, screen, expected):
+    fc = FaceCam(x=0.0, y=0.05, w=0.3, h=0.4) if has_cam else None
+    assert effective_layout(layout, fc, screen) == expected
 
 
-def test_cam_only_gives_up_on_tiny_webcams():
-    assert cam_only_layout(1920, 1080, FaceCam(x=0.0, y=0.0, w=0.1, h=0.1)) is None  # 192 px
+def test_cam_rect_adds_padding_and_stays_inside_the_frame():
+    r = cam_rect(1920, 1080, FaceCam(x=0.0, y=0.05, w=0.3, h=0.4))  # 576 px de largura
+    assert r is not None and inside(r, 1920, 1080)
+    assert r.w >= 576 and r.x == 0 and r.w % 2 == 0 and r.h % 2 == 0
+
+
+def test_cam_rect_gives_up_on_tiny_webcams():
+    assert cam_rect(1920, 1080, FaceCam(x=0.0, y=0.0, w=0.1, h=0.1)) is None  # 192 px
