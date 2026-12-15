@@ -74,9 +74,9 @@ def test_published_embed_for_zernio(db):
 
 async def test_modal_names_who_will_be_scheduled(db, tmp_path):
     desk, _ = zernio_desk(db, tmp_path, youtube=True)
-    assert ApproveModal(desk, 1).when.label == "Horário no YouTube e TikTok (vazio = agora)"
+    assert ApproveModal(desk, 1).day_label.text == "Dia no YouTube e TikTok"
     desk.youtube_schedules = False
-    assert ApproveModal(desk, 1).when.label == "Horário no TikTok (vazio = agora)"
+    assert ApproveModal(desk, 1).day_label.text == "Dia no TikTok"
 
 
 async def test_private_youtube_is_not_shown_as_scheduled(db, tmp_path):

@@ -32,7 +32,8 @@ Link do vídeo/live no #gerar-clipes
    terminar, a thread é apagada e o resumo fica no cartão do `#jobs`.
 3. Decida cada corte que chegar no `#para-aprovar`:
    - **✅ Aprovar**: entra na fila e sai nas plataformas ligadas. Dá para informar um horário e
-     agendar o Shorts (YouTube em modo `public`) e o TikTok (modo `zernio`);
+     agendar o Shorts (YouTube em modo `public`) e o TikTok (modo `zernio`). Depois dá para
+     **🕒 Reagendar** ou publicar na hora pelo card do `#aprovados`;
    - **✏️ Editar**: troca o título e a legenda, e o vídeo é refeito;
    - **❌ Descartar**: pergunta o motivo (opcional).
 

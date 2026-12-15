@@ -62,6 +62,17 @@ class ZernioTikTokPublisher:
             return PostResult(self.name, PREFIX + post_id, "", scheduled_at=job.publish_at)
         return PostResult(self.name, PREFIX + post_id, await self._wait(post_id))
 
+    async def reschedule(self, post_id: str, at: datetime | None) -> None:
+        """Muda o horário de um post ainda agendado; `at` None publica na hora."""
+        body = {"publishNow": True} if at is None else {"scheduledFor": _utc(at)}
+        step = "mudar o horário"
+        r = await self._request("PATCH", f"{API}/posts/{post_id.removeprefix(PREFIX)}", step,
+                                json=body, headers=self._auth())
+        if _code(r) == "invalid_resource_state":
+            raise PublishError("o post já saiu ou está saindo")
+        if r.status_code not in (200, 202):
+            raise PublishError(_error(step, r))
+
     async def delete(self, post_id: str) -> bool:
         """Cancela um post agendado. Vídeo já publicado no TikTok não se apaga por API."""
         if not post_id.startswith(PREFIX):
@@ -86,8 +97,7 @@ class ZernioTikTokPublisher:
             }}],
         }
         if job.publish_at is not None and job.publish_at > self.now_fn() + MIN_AHEAD:
-            body["scheduledFor"] = job.publish_at.astimezone(timezone.utc).strftime(
-                "%Y-%m-%dT%H:%M:%SZ")
+            body["scheduledFor"] = _utc(job.publish_at)
         else:
             body["publishNow"] = True
         return body
@@ -150,6 +160,10 @@ class ZernioTikTokPublisher:
             return await self.http.request(method, url, **kw)
         except httpx.HTTPError as e:  # a mensagem do httpx pode levar a URL assinada
             raise PublishError(f"zernio {step}: falha de rede ({type(e).__name__})") from None
+
+
+def _utc(at: datetime) -> str:
+    return at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _code(r: httpx.Response) -> str:

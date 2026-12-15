@@ -1,4 +1,4 @@
-"""Horário digitado pelo admin (fuso de São Paulo) para agendar o post no YouTube."""
+"""Horário escolhido pelo admin (fuso de São Paulo) para agendar o post."""
 from __future__ import annotations
 
 import re
@@ -55,6 +55,37 @@ def parse_schedule(text: str, now: datetime) -> datetime | None:
     if at_utc > now + MAX_AHEAD:
         raise ScheduleError("Esse horário está longe demais: no máximo 365 dias à frente.")
     return at_utc
+
+
+WEEKDAYS = ("Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom")
+MINUTES = tuple(f"{m:02d}" for m in range(0, 60, 5))
+HOURS = tuple(f"{h:02d}" for h in range(24))
+
+
+def day_options(now: datetime) -> list[tuple[str, str]]:
+    """(rótulo, valor) da lista de dia; 25 é o máximo de opções do Discord."""
+    today = now.astimezone(TZ).date()
+    options = [("Agora", "now")]
+    for i in range(24):
+        day = today + timedelta(days=i)
+        name = ("Hoje" if i == 0 else "Amanhã" if i == 1 else WEEKDAYS[day.weekday()])
+        label = f"{name} ({day:%d/%m})" if i < 2 else f"{name} {day:%d/%m}"
+        options.append((label, f"{day:%d/%m/%Y}"))
+    return options
+
+
+def picked_schedule(day: str, hour: str, minute: str, now: datetime,
+                    now_wins: bool = False) -> datetime | None:
+    """Horário escolhido nas listas; None = agora. Sem `now_wins`, escolher hora com o dia
+    em "Agora" é recusado: publicar na hora não tem volta."""
+    if day in ("", "now"):
+        if now_wins or not (hour or minute):
+            return None
+        raise ScheduleError('Você escolheu um horário com o dia em "Agora": escolha o dia, '
+                            "ou deixe hora e minuto vazios.")
+    if not hour:
+        raise ScheduleError("Escolha a hora.")
+    return parse_schedule(f"{day} {hour}:{minute or '00'}", now)
 
 
 def fmt_local(dt: datetime) -> str:

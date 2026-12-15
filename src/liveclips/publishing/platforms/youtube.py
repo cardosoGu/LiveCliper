@@ -62,6 +62,19 @@ class YouTubePublisher:
         vid = await asyncio.to_thread(call)
         return PostResult(self.name, vid, f"https://youtube.com/shorts/{vid}", scheduled)
 
+    async def reschedule(self, post_id: str, at: datetime | None) -> None:
+        """Muda o horário de um vídeo ainda agendado; `at` None publica na hora."""
+        status = {"privacyStatus": "public" if at is None else "private",
+                  "selfDeclaredMadeForKids": False}
+        if at is not None:
+            status["publishAt"] = at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        def call() -> None:
+            self._service().videos().update(
+                part="status", body={"id": post_id, "status": status}).execute()
+
+        await asyncio.to_thread(call)
+
     async def delete(self, post_id: str) -> bool:
         def call() -> None:
             self._service().videos().delete(id=post_id).execute()

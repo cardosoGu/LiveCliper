@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from datetime import datetime
 from pathlib import Path
 
 import discord
@@ -19,7 +20,8 @@ from .embeds import EmbedData, thread_status
 from .job_log import RESERVE_JOB_PREFIX
 from .monitor import EMBED_TIMEOUT, Monitor
 from .panel import PLATFORM_LABEL as PANEL_LABEL, SCORE_OPTIONS, TOP_OPTIONS, Panel, PanelState
-from .schedule import HINT as SCHEDULE_HINT, ScheduleError, parse_schedule
+from .schedule import (HINT as SCHEDULE_HINT, HOURS, MINUTES, ScheduleError, TZ,
+                       day_options, picked_schedule)
 from .streamers import StreamerDesk
 
 log = logging.getLogger(__name__)
@@ -449,6 +451,14 @@ class DiscordBot:
             if action == "approve":
                 await interaction.response.send_modal(ApproveModal(self.desk, cid))
                 return
+            if action == "resched":
+                if self.desk.current_schedule(cid) is None:
+                    await interaction.response.send_message(
+                        "Não há horário para mudar: o vídeo já saiu ou ainda está sendo "
+                        "enviado.", ephemeral=True)
+                    return
+                await interaction.response.send_modal(RescheduleModal(self.desk, cid))
+                return
             await interaction.response.defer(ephemeral=True, thinking=True)
             try:
                 result = await self.desk.handle(action, cid)
@@ -600,36 +610,86 @@ class DiscardModal(discord.ui.Modal, title="Descartar clipe"):
         await interaction.followup.send(msg[:2000], ephemeral=True)
 
 
-class ApproveModal(discord.ui.Modal, title="Aprovar clipe"):
-    """Horário opcional: YouTube e TikTok (Zernio) agendam; as outras saem na hora."""
+def _choices(values, chosen: str) -> list[discord.SelectOption]:
+    return [discord.SelectOption(label=label, value=value, default=value == chosen)
+            for label, value in values]
 
-    def __init__(self, desk: ApprovalDesk, candidate_id: int):
+
+class ScheduleModal(discord.ui.Modal):
+    """Listas de dia, hora e minuto (o Discord não tem campo de data nos formulários)."""
+
+    now_wins = False  # "Agora" ignora a hora escolhida?
+
+    def __init__(self, desk: ApprovalDesk, candidate_id: int, now: datetime,
+                 days: list[tuple[str, str]], day: str, hour: str = "", minute: str = ""):
         super().__init__(timeout=600)
         self.desk = desk
         self.candidate_id = candidate_id
         label = getattr(desk, "schedule_label", lambda: "YouTube")()
-        self.when = discord.ui.TextInput(
-            label=f"Horário no {label} (vazio = agora)",
-            placeholder="ex.: 21:30 · amanhã 18:00 · 12/12 18:00",
-            max_length=40, required=False)
-        self.add_item(self.when)
+        self.day = discord.ui.Select(options=_choices(days, day))
+        self.hour = discord.ui.Select(
+            options=_choices([(f"{h}h", h) for h in HOURS], hour),
+            placeholder="Hora", required=False, min_values=0)
+        self.minute = discord.ui.Select(
+            options=_choices([(f":{m}", m) for m in MINUTES], minute),
+            placeholder="Minuto (vazio = :00)", required=False, min_values=0)
+        self.day_label = discord.ui.Label(text=f"Dia no {label}", component=self.day)
+        for item in (self.day_label,
+                     discord.ui.Label(text="Hora (São Paulo)", component=self.hour),
+                     discord.ui.Label(text="Minuto", component=self.minute)):
+            self.add_item(item)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
+        day, hour, minute = (s.values[0] if s.values else ""
+                             for s in (self.day, self.hour, self.minute))
         try:
-            schedule = parse_schedule(str(self.when.value), utcnow())
+            schedule = picked_schedule(day, hour, minute, utcnow(), now_wins=self.now_wins)
         except ScheduleError as e:
             await interaction.followup.send(str(e)[:2000], ephemeral=True)
             return
-        except (ValueError, OverflowError):  # datas extremas ("31/12/9999") não vazam
+        except (ValueError, OverflowError):  # valores inesperados não vazam
             await interaction.followup.send(SCHEDULE_HINT, ephemeral=True)
             return
         try:
-            msg = await self.desk.handle("approve", self.candidate_id, schedule=schedule)
+            msg = await self.apply(schedule)
         except Exception as e:
-            log.exception("aprovar o clipe %s falhou", self.candidate_id)
-            msg = f"Erro ao aprovar: {e}"
+            log.exception("horário do clipe %s falhou", self.candidate_id)
+            msg = f"Erro: {e}"
         await interaction.followup.send(msg[:2000], ephemeral=True)
+
+    async def apply(self, schedule: datetime | None) -> str:
+        raise NotImplementedError
+
+
+class ApproveModal(ScheduleModal, title="Aprovar clipe"):
+    """YouTube e TikTok (Zernio) agendam; as outras plataformas saem na hora."""
+
+    def __init__(self, desk: ApprovalDesk, candidate_id: int, now: datetime | None = None):
+        now = now or utcnow()
+        super().__init__(desk, candidate_id, now, day_options(now), day="now")
+
+    async def apply(self, schedule: datetime | None) -> str:
+        return await self.desk.handle("approve", self.candidate_id, schedule=schedule)
+
+
+class RescheduleModal(ScheduleModal, title="Reagendar post"):
+    """Começa no horário atual; "Agora" publica o vídeo programado na hora."""
+
+    now_wins = True
+
+    def __init__(self, desk: ApprovalDesk, candidate_id: int, now: datetime | None = None):
+        now = now or utcnow()
+        current = desk.current_schedule(candidate_id)
+        local = current.astimezone(TZ) if current else None
+        days = [("Agora (publicar já)", "now"), *day_options(now)[1:]]
+        super().__init__(desk, candidate_id, now, days,
+                         day=f"{local:%d/%m/%Y}" if local else "",
+                         hour=f"{local:%H}" if local else "",
+                         minute=f"{local:%M}" if local else "")
+
+    async def apply(self, schedule: datetime | None) -> str:
+        return await self.desk.reschedule(self.candidate_id, schedule)
 
 
 _BUTTONS = (("✅ Aprovar", "approve", discord.ButtonStyle.success),
@@ -770,7 +830,8 @@ class DiscordApprovalTransport:
         await msg.edit(content=text[:2000], view=view)
 
     @staticmethod
-    def _record_view(candidate_id: int, retry, delete_button: bool):
+    def _record_view(candidate_id: int, retry, delete_button: bool,
+                     reschedule_button: bool = False):
         buttons = []
         for n in retry:  # "plataforma" (clipe único) ou (id da parte, plataforma, nº da parte)
             if isinstance(n, tuple):
@@ -780,6 +841,8 @@ class DiscordApprovalTransport:
             else:
                 buttons.append((f"🔁 {PANEL_LABEL.get(n, n)}",
                                 approval_custom_id(f"retry-{n}", candidate_id)))
+        if reschedule_button:
+            buttons.append(("🕒 Reagendar", approval_custom_id("resched", candidate_id)))
         if delete_button:
             buttons.append(("🗑️ Apagar post", f"del:{candidate_id}"))
         return buttons_view(buttons)
@@ -810,13 +873,14 @@ class DiscordApprovalTransport:
             return 0
 
     async def edit_record(self, channel, message_id, embed, candidate_id, retry=(),
-                          delete_button=False):
+                          delete_button=False, reschedule_button=False):
         try:
             async def _do():
                 target = await self.bot._channel_named(channel)
                 msg = await target.fetch_message(message_id)
                 await msg.edit(content=None, embed=to_discord_embed(embed),
-                               view=self._record_view(candidate_id, retry, delete_button))
+                               view=self._record_view(candidate_id, retry, delete_button,
+                                                      reschedule_button))
             await asyncio.wait_for(_do(), EMBED_TIMEOUT)
         except Exception as e:
             log.warning("registro #%s não editado em %s: %s", candidate_id, channel, e)
