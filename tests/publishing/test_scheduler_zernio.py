@@ -94,3 +94,12 @@ async def test_series_on_other_platforms_keeps_the_same_time(db, tmp_path):
         approved(db, tmp_path, clip_id=f"p{n}", series_id="s1", part=n, parts=2)
     await s.tick()
     assert [j.publish_at for j in pub.jobs] == [AT, AT]
+
+
+async def test_retry_of_a_scheduled_post_says_when_it_goes_out(db, tmp_path):
+    s = scheduler(db, Pub())
+    c = approved(db, tmp_path)
+    c.state = State.PUBLISHED
+    db.update(c)
+    msg = await s.publish_to(db.get(c.id), "tiktok")
+    assert msg == "🔁 tiktok: agendado para 15/12 12:00"  # 15:00 UTC em São Paulo

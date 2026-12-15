@@ -12,6 +12,7 @@ from ..ai.verdict import Verdict
 from ..core.config import Settings
 from ..core.db import DB
 from ..control.runtime import RuntimeSettings
+from ..control.schedule import fmt_local
 from ..core.models import Candidate, State
 from ..core.timeutil import local_day, utcnow
 from ..core.credits import credit_text
@@ -236,7 +237,16 @@ class Scheduler:
         c.reason = "; ".join(rest) or None
         self.db.update(c)
         await self._notify_status(c)
+        if r.scheduled_at:  # sem isto parece que já saiu
+            return f"🔁 {platform}: agendado para {fmt_local(r.scheduled_at)}"
         return f"🔁 {platform}: enviado {r.url or r.post_id}"
+
+    async def reschedule_post(self, platform: str, post_id: str, at: datetime | None) -> None:
+        """Muda o horário de um post já agendado na plataforma (`at` None = agora)."""
+        pub = next((p for p in self.publishers if p.name == platform), None)
+        if pub is None or not hasattr(pub, "reschedule"):
+            raise RuntimeError(f"{platform} não configurado para mudar o horário")
+        await pub.reschedule(post_id, at)
 
     async def _notify_status(self, c: Candidate) -> None:
         if self.on_status is None:
