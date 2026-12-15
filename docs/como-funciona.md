@@ -48,11 +48,30 @@ indisponíveis, o pedido espera e segue sozinho.
 
 - Aprovados vão para o `#aprovados`, onde aparecem os links publicados e o botão **🗑️ Apagar post**.
 - Descartados vão para o `#reprovados`, com o motivo.
-- Se uma plataforma falhar, aparece **🔁** para reenviar só para ela.
+- Se uma plataforma falhar, aparece **🔁** para reenviar só para ela. O vídeo fica guardado por 7 dias
+  para isso.
 - Numa série, um card vale para as duas partes. A última é publicada primeiro.
 
-O horário de agendamento usa o fuso de São Paulo e aceita, por exemplo, `21:30`, `amanhã 18:00` ou
-`12/12 18:00`.
+Ao aprovar, o horário é escolhido em três listas: **Dia** (Agora ou os próximos 24 dias), **Hora** e
+**Minuto** (de 5 em 5), no fuso de São Paulo. O horário vale para o YouTube (modo `public`) e para o
+TikTok pelo Zernio (`TIKTOK_MODE=zernio`); o Instagram publica na hora. Numa série agendada no
+TikTok, a última parte sai no horário pedido e a anterior 2 minutos depois.
+
+### Reagendar ou publicar agora
+
+Enquanto o horário não chega, o card no `#aprovados` tem o botão **🕒 Reagendar**. Ele abre as mesmas
+listas, já no horário atual: escolha outro, ou **Agora (publicar já)** para publicar o vídeo
+programado na hora. Vale para todas as partes da série. O botão aparece depois que o clipe é enviado
+às plataformas. Se uma delas recusar a mudança, a resposta diz qual, e ela fica no horário antigo.
+
+### TikTok pelo Zernio
+
+- O vídeo sai **público, com a legenda**, sem precisar tocar no celular.
+- O post agendado fica no Zernio. Se ele falhar na hora de sair, o bot **não fica sabendo**: confira
+  no painel do Zernio.
+- O **🗑️ Apagar post** cancela um post ainda agendado. Vídeo já publicado você apaga no app do
+  TikTok.
+- O link do vídeo pode não aparecer na hora (o TikTok demora alguns minutos para informar).
 
 ## Discord
 

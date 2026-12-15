@@ -53,7 +53,8 @@ Só para cortar live em andamento da Twitch: em <https://dev.twitch.tv/console/a
 | Plataforma | Situação sem auditoria | Variáveis |
 |---|---|---|
 | Instagram Reels | publica público (conta Profissional ligada a uma Página) | `IG_USER_ID`, `IG_ACCESS_TOKEN` |
-| TikTok | `TIKTOK_MODE=draft`: vai como **rascunho** no app | `TIKTOK_MODE`, `TIKTOK_CLIENT_KEY`, `_SECRET`, `_REFRESH_TOKEN` |
+| TikTok | `TIKTOK_MODE=draft`: vai como **rascunho** no app, sem legenda | `TIKTOK_MODE`, `TIKTOK_CLIENT_KEY`, `_SECRET`, `_REFRESH_TOKEN` |
+| TikTok pelo Zernio | `TIKTOK_MODE=zernio`: publica **público, com legenda** | `TIKTOK_MODE`, `ZERNIO_API_KEY` |
 | YouTube Shorts | `YT_MODE=private`: sobe como privado | `YT_MODE`, `YT_CLIENT_ID`, `_SECRET`, `_REFRESH_TOKEN` |
 
 ### Instagram
@@ -74,6 +75,27 @@ Só para cortar live em andamento da Twitch: em <https://dev.twitch.tv/console/a
 Ficam em `off` por padrão. Para usar, configure as chaves e escolha o modo (`TIKTOK_MODE`, `YT_MODE`); `public` só depois das auditorias.
 
 Refresh tokens: `yarn tiktok` (com `TIKTOK_REDIRECT_URI` no `.env`, ou `yarn tiktok --redirect-uri URL`) e `yarn youtube` (precisam de `*_CLIENT_*` no `.env`). O rascunho do TikTok precisa do scope `video.upload`.
+
+### TikTok pelo Zernio
+
+O [Zernio](https://zernio.com) é um serviço de terceiro que publica no TikTok por você (grátis até
+2 contas, sem cartão, na data desta documentação). Ele passa a ter permissão para postar na sua
+conta, e os vídeos passam pelos servidores dele. Teste antes com uma conta secundária.
+
+1. Crie a conta no Zernio e ligue o **login em duas etapas**.
+2. Conecte o TikTok no painel. **Conectando pelo painel, o Zernio recebe todas as permissões,
+   inclusive mensagens e comentários.** Recusá-las só é possível iniciando a conexão pela API, com o
+   parâmetro `scopes` ([documentação deles](https://docs.zernio.com/guides/connecting-accounts)).
+3. Crie uma chave de API e coloque no `.env`:
+   ```
+   TIKTOK_MODE=zernio
+   ZERNIO_API_KEY=sua_chave
+   ```
+   Com mais de uma conta do TikTok no Zernio, informe também `ZERNIO_TIKTOK_ACCOUNT_ID`.
+4. Suba de novo: `docker compose up -d --build`.
+
+Para voltar ao rascunho, troque para `TIKTOK_MODE=draft` e suba de novo. Para cortar o acesso,
+remova o app dentro do próprio TikTok, além de desconectar no Zernio.
 
 ## 5. Vídeos com restrição de idade (ou "confirme que não é um robô")
 

@@ -118,8 +118,11 @@ async def amain() -> None:
                             make_preview, media_server.expose,
                             [p.name for p in publishers], cfg.discord_upload_limit_mb,
                             retry=scheduler.publish_to,
+                            reschedule_post=scheduler.reschedule_post,
                             youtube_schedules=(cfg.yt_mode == "public"
-                                               and "youtube" in [p.name for p in publishers]))
+                                               and "youtube" in [p.name for p in publishers]),
+                            tiktok_zernio=any(p.name == "tiktok" and getattr(p, "schedules", False)
+                                              for p in publishers))
         scheduler.on_status = desk.on_status
 
         async def job_ready(job_id: int, n: int) -> None:

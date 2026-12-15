@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import shutil
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Awaitable, Callable, Protocol
 
@@ -14,13 +14,15 @@ from ..core.db import DB
 from ..core.models import Candidate, State
 from ..core.timeutil import parse_iso, utcnow
 from ..ondemand.topics import fmt_time
+from ..publishing.scheduler import SERIES_GAP_S, unscheduled_note
 from .embeds import approved_record, rejected_record
 from .runtime import RuntimeSettings
 from .schedule import fmt_local
 
 log = logging.getLogger(__name__)
 
-ACTIONS = ("approve", "edit", "discard", "retry-instagram", "retry-youtube", "retry-tiktok")
+ACTIONS = ("approve", "edit", "discard", "resched",
+           "retry-instagram", "retry-youtube", "retry-tiktok")
 PLATFORM_LABEL = {"instagram": "Reels", "youtube": "Shorts", "tiktok": "TikTok"}
 
 
@@ -49,7 +51,8 @@ class ApprovalTransport(Protocol):
                           retry: tuple[str, ...] = (), delete_button: bool = False) -> int: ...
 
     async def edit_record(self, channel: str, message_id: int, embed, candidate_id: int,
-                          retry: tuple[str, ...] = (), delete_button: bool = False) -> None: ...
+                          retry: tuple[str, ...] = (), delete_button: bool = False,
+                          reschedule_button: bool = False) -> None: ...
 
 
 class LogApprovalTransport:
@@ -70,7 +73,7 @@ class LogApprovalTransport:
         return 0
 
     async def edit_record(self, channel, message_id, embed, candidate_id, retry=(),
-                          delete_button=False):
+                          delete_button=False, reschedule_button=False):
         log.info("[#%s #%s] %s", channel, candidate_id, embed.title)
 
 
@@ -83,7 +86,9 @@ class ApprovalDesk:
                  now_fn: Callable = utcnow,
                  retry: Callable[[Candidate, str], Awaitable[str]] | None = None,
                  on_job_ready: Callable[[int, int], Awaitable[None]] | None = None,
-                 youtube_schedules: bool = True):
+                 youtube_schedules: bool = True, tiktok_zernio: bool = False,
+                 reschedule_post: Callable[[str, str, datetime | None],
+                                           Awaitable[None]] | None = None):
         self.db = db
         self.runtime = runtime
         self.transport = transport
@@ -96,9 +101,12 @@ class ApprovalDesk:
         self.retry = retry
         self.on_job_ready = on_job_ready
         self._retrying: set[tuple[int, str]] = set()
+        self.reschedule_post = reschedule_post
+        self._rescheduling: set[int] = set()
         self._deciding: set[int] = set()  # aprovando/descartando (o estado só muda após o post)
         # o YouTube só agenda ligado e em modo public (main.py informa; sem publicador, não agenda)
         self.youtube_schedules = youtube_schedules
+        self.tiktok_zernio = tiktok_zernio  # TikTok pelo Zernio também agenda
 
     # --- cards ------------------------------------------------------------
     async def tick(self) -> int:
@@ -238,6 +246,8 @@ class ApprovalDesk:
             if platform not in self.failed_platforms(c):
                 return "Essa plataforma não está com falha."
             key = (c.id, platform)
+            if any(p.id in self._rescheduling for p in self._parts(c)):
+                return "Mudança de horário em andamento; tente de novo em instantes."
             if key in self._retrying:
                 return "Reenvio já em andamento."
             self._retrying.add(key)
@@ -262,9 +272,10 @@ class ApprovalDesk:
                     p.reason = None  # daqui em diante, reason guarda falhas de publicação
                     p.publish_at = schedule  # a série inteira leva o mesmo horário
                 await self._move_to_record(group, "aprovados")
-                if schedule is not None and self.youtube_schedules:
-                    return (f"✅ Aprovado: YouTube agendado para {fmt_local(schedule)}; "
-                            "as outras plataformas saem agora.")
+                if schedule is not None and (names := self._scheduling()):
+                    agreed = "agendados" if len(names) > 1 else "agendado"
+                    return (f"✅ Aprovado: {' e '.join(names)} {agreed} para "
+                            f"{fmt_local(schedule)}; as outras plataformas saem agora.")
                 return "✅ Aprovado: entrou na fila."
             for p in group:
                 p.state = State.DISCARDED
@@ -338,19 +349,142 @@ class ApprovalDesk:
         lines = []
         for p in self.db.publications_for(c.id):
             label = PLATFORM_LABEL.get(p["platform"], p["platform"])
-            if (p["url"] and p["platform"] == "youtube" and c.publish_at
-                    and parse_iso(p["published_at"]) < c.publish_at):  # horário ainda no futuro
-                lines.append(f"{label} 🕒 agendado para {fmt_local(c.publish_at)} · {p['url']}")
+            due = self._due(c, p)
+            if (p["url"] and p["platform"] == "youtube" and due
+                    and self.youtube_schedules
+                    and parse_iso(p["published_at"]) < due):  # horário ainda no futuro
+                lines.append(f"{label} 🕒 agendado para {fmt_local(due)} · {p['url']}")
             elif p["url"]:
                 lines.append(f"{label} ✅ {p['url']}")
+            elif self._via_zernio(p):
+                lines.append(f"{label} {self._zernio_status(c, p)}")
             elif p["platform"] == "tiktok":
                 lines.append(f"{label} 📥 caixa de entrada do app (finalize lá)")
             else:
                 lines.append(f"{label} 🔒 enviado (privado)")
         return lines
 
+    def _scheduling(self) -> list[str]:
+        """Plataformas que seguram o vídeo até o horário informado na aprovação."""
+        names = (("YouTube", self.youtube_schedules), ("TikTok", self.tiktok_zernio))
+        return [label for label, on in names if on]
+
+    def schedule_label(self) -> str:
+        """Nome(s) para o campo de horário da aprovação."""
+        return " e ".join(self._scheduling()) or "YouTube"
+
     def _scheduled(self, c: Candidate) -> str:
-        return fmt_local(c.publish_at) if c.publish_at and self.youtube_schedules else ""
+        return fmt_local(c.publish_at) if c.publish_at and self._scheduling() else ""
+
+    @staticmethod
+    def _via_zernio(publication: dict) -> bool:
+        return (publication["post_id"] or "").startswith("zernio:")
+
+    def _zernio_status(self, c: Candidate, publication: dict) -> str:
+        at = self._due(c, publication)
+        if at and parse_iso(publication["published_at"]) < at:
+            return f"🕒 agendado para {fmt_local(at)}"
+        return "✅ enviado pelo Zernio"
+
+    def _offset(self, c: Candidate, publication: dict) -> timedelta:
+        """No TikTok a série sai escalonada (mesmo deslocamento do agendador)."""
+        if self._via_zernio(publication) and c.series_id and c.part and c.parts:
+            return timedelta(seconds=SERIES_GAP_S * (c.parts - c.part))
+        return timedelta(0)
+
+    def _due(self, c: Candidate, publication: dict) -> datetime | None:
+        """Horário em que este post sai. Um reagendamento grava o de cada post no kv,
+        porque uma plataforma pode aceitar a mudança e outra não."""
+        saved = self.db.kv_get(f"due:{publication['id']}")
+        if saved is not None:
+            return parse_iso(saved) if saved else None
+        return c.publish_at + self._offset(c, publication) if c.publish_at else None
+
+    # --- reagendar ----------------------------------------------------------
+    def _parts(self, c: Candidate) -> list[Candidate]:
+        return (self.db.series_parts(c.series_id) if c.series_id else []) or [c]
+
+    def _pending(self, c: Candidate) -> list[tuple[Candidate, dict, datetime]]:
+        """Posts que ainda dá para mudar. Com parte na fila não há nenhum: o envio em
+        andamento gravaria o horário antigo por cima."""
+        parts = self._parts(c)
+        if self.reschedule_post is None or any(p.state is State.APPROVED for p in parts):
+            return []
+        now, pending = self.now_fn(), []
+        for part in parts:
+            if part.state is not State.PUBLISHED:
+                continue
+            for p in self.db.publications_for(part.id):
+                movable = (self.tiktok_zernio if self._via_zernio(p)
+                           else p["platform"] == "youtube" and self.youtube_schedules)
+                if unscheduled_note(p["platform"]) in (part.reason or ""):
+                    continue  # já saiu sem agendar: mudar o horário esconderia o vídeo
+                due = self._due(part, p)
+                if movable and due and due > now and parse_iso(p["published_at"]) < due:
+                    pending.append((part, p, due))
+        return pending
+
+    def current_schedule(self, candidate_id: int) -> datetime | None:
+        """Horário atual do clipe agendado; None se não há o que reagendar."""
+        c = self.db.get(candidate_id)
+        return min((due for *_, due in self._pending(c)), default=None) if c else None
+
+    async def reschedule(self, candidate_id: int, at: datetime | None) -> str:
+        """Muda o horário dos posts agendados do clipe (ou da série); `at` None = agora."""
+        c = self.db.get(candidate_id)
+        if c is None:
+            return "Clipe não encontrado."
+        parts = self._parts(c)
+        ids = {p.id for p in parts}
+        if ids & self._rescheduling or any(pid in ids for pid, _ in self._retrying):
+            return "Já há um envio ou mudança em andamento para esse clipe."
+        if any(p.state is State.APPROVED for p in parts):
+            return "Esse clipe ainda está sendo enviado; tente de novo em alguns minutos."
+        pending = self._pending(c)
+        if not pending:
+            return "Esse vídeo já saiu: não há mais horário para mudar."
+        self._rescheduling.update(ids)
+        try:
+            return await self._move(c, pending, at)
+        finally:
+            self._rescheduling.difference_update(ids)
+
+    async def _move(self, c: Candidate, pending: list, at: datetime | None) -> str:
+        now = self.now_fn()
+        moved: list[str] = []
+        failed: dict[str, str] = {}
+        for part, p, old in pending:
+            offset = self._offset(part, p)
+            new = at + offset if at else (now + offset if offset else None)
+            label = PLATFORM_LABEL.get(p["platform"], p["platform"])
+            try:
+                await self.reschedule_post(p["platform"], p["post_id"], new)
+            except Exception as e:
+                log.warning("mudar o horário do clipe %s no %s falhou: %s", part.id, label, e)
+                failed[label] = str(e)[:200]
+                new = old
+            else:
+                if label not in moved:
+                    moved.append(label)
+            self.db.kv_set(f"due:{p['id']}", new.isoformat() if new else "")
+        if moved:
+            for part in self._parts(c):  # relê: o banco pode ter mudado durante os awaits
+                fresh = self.db.get(part.id)
+                fresh.publish_at = at
+                self.db.update(fresh)
+        first = self._parts(c)[0]
+        first = self.db.get(first.id)
+        if first.record_message_id:
+            await self._edit_record(first)
+        lines = []
+        if moved:
+            names = " e ".join(moved)
+            lines.append(f"🕒 Reagendado para {fmt_local(at)}: {names}." if at
+                         else f"🚀 Publicando agora: {names}.")
+        if failed:
+            lines.append("❌ Continua no horário antigo: "
+                         + "; ".join(f"{n} ({why})" for n, why in failed.items()))
+        return "\n".join(lines)
 
     def _failures(self, c: Candidate) -> str:
         names = self.failed_platforms(c)
@@ -418,8 +552,11 @@ class ApprovalDesk:
         verdict = Verdict.model_validate_json(first.ai_json)
         embed = approved_record(first, verdict, lines, self._origin(first), "; ".join(failures),
                                 scheduled=self._scheduled(first))
-        await self.transport.edit_record("aprovados", c.record_message_id, embed, first.id,
-                                         tuple(retry[:24]), delete_button=bool(lines))
+        movable = bool(self._pending(first))
+        await self.transport.edit_record(
+            "aprovados", c.record_message_id, embed, first.id,
+            tuple(retry[:23]), delete_button=bool(lines),  # 25 botões no máximo
+            reschedule_button=movable)
 
     async def on_status(self, c: Candidate) -> None:
         c = self.db.get(c.id) or c
@@ -439,8 +576,9 @@ class ApprovalDesk:
     def status_line(self, c: Candidate) -> str:
         if c.state is State.APPROVED:
             line = "✅ aprovado — na fila de publicação"
-            if c.publish_at and self.youtube_schedules:
-                line += f" · 🕒 YouTube agendado para {fmt_local(c.publish_at)}"
+            if c.publish_at and (names := self._scheduling()):
+                agreed = "agendados" if len(names) > 1 else "agendado"
+                line += f" · 🕒 {' e '.join(names)} {agreed} para {fmt_local(c.publish_at)}"
             if c.reason:
                 line += f" · última tentativa falhou: {c.reason}"
             return line
@@ -450,6 +588,8 @@ class ApprovalDesk:
                 label = PLATFORM_LABEL.get(p["platform"], p["platform"])
                 if p["url"]:
                     parts.append(f"{label} ✅ {p['url']}")
+                elif self._via_zernio(p):
+                    parts.append(f"{label} {self._zernio_status(c, p)}")
                 elif p["platform"] == "tiktok":
                     parts.append(f"{label} 📥 rascunho/privado (abra o app do TikTok)")
                 else:
@@ -459,7 +599,7 @@ class ApprovalDesk:
                 parts.append(f"{PLATFORM_LABEL.get(name, name)} ❌ {err.removeprefix(f'{name}:').strip()}")
             line = "📤 publicado — " + " · ".join(parts)
             if c.series_id and c.part == 1 and any(
-                    p["platform"] == "tiktok" and not p["url"]
+                    p["platform"] == "tiktok" and not p["url"] and not self._via_zernio(p)
                     for p in self.db.publications_for(c.id)):
                 line += f"\n📌 TikTok: publique as partes do app na ordem {c.parts} → 1"
             return line

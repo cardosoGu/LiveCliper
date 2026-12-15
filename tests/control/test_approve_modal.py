@@ -25,44 +25,54 @@ def interaction():
                             followup=SimpleNamespace(send=followup)), sent)
 
 
-async def test_empty_time_approves_now():
+def pick(modal, day="now", hour="", minute=""):
+    modal.day._values = [day]
+    modal.hour._values = [hour] if hour else []
+    modal.minute._values = [minute] if minute else []
+
+
+def tomorrow(modal):
+    return modal.day.options[2].value
+
+
+async def test_now_approves_without_schedule():
     desk = FakeDesk()
     modal = ApproveModal(desk, 7)
-    modal.when._value = ""
+    pick(modal)
     inter, sent = interaction()
     await modal.on_submit(inter)
     assert desk.calls == [("approve", 7, None)] and sent == ["✅ Aprovado: entrou na fila."]
 
 
-async def test_invalid_time_is_explained_and_nothing_is_approved():
+async def test_time_without_day_is_explained_and_nothing_is_approved():
     desk = FakeDesk()
     modal = ApproveModal(desk, 7)
-    modal.when._value = "banana"
+    pick(modal, hour="18")
     inter, sent = interaction()
     await modal.on_submit(inter)
-    assert desk.calls == [] and "Horário inválido" in sent[0]
+    assert desk.calls == [] and "escolha o dia" in sent[0]
 
 
-async def test_valid_time_is_passed_as_utc_datetime():
+async def test_chosen_day_and_time_are_passed_as_utc_datetime():
     desk = FakeDesk()
     modal = ApproveModal(desk, 7)
-    modal.when._value = "amanhã 18:00"
+    pick(modal, tomorrow(modal), "18", "05")
     inter, sent = interaction()
     await modal.on_submit(inter)
     [(action, cid, schedule)] = desk.calls
-    assert schedule is not None and schedule.tzinfo is not None
+    assert schedule.tzinfo is not None and schedule.minute == 5
 
 
 async def test_unexpected_parse_error_gets_the_help_message(monkeypatch):
     import liveclips.control.discord_bot as bot
 
-    def boom(text, now):
+    def boom(*a, **k):
         raise OverflowError("date value out of range")
 
-    monkeypatch.setattr(bot, "parse_schedule", boom)
+    monkeypatch.setattr(bot, "picked_schedule", boom)
     desk = FakeDesk()
     modal = ApproveModal(desk, 7)
-    modal.when._value = "31/12/9999 23:59"
+    pick(modal)
     inter, sent = interaction()
     await modal.on_submit(inter)
     assert desk.calls == [] and "Horário inválido" in sent[0]

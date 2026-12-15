@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Awaitable, Callable, Protocol
@@ -11,6 +12,7 @@ from ..ai.verdict import Verdict
 from ..core.config import Settings
 from ..core.db import DB
 from ..control.runtime import RuntimeSettings
+from ..control.schedule import fmt_local
 from ..core.models import Candidate, State
 from ..core.timeutil import local_day, utcnow
 from ..core.credits import credit_text
@@ -32,7 +34,12 @@ class Notifier(Protocol):
 RETRY_BASE_MIN = 5
 RETRY_MAX_MIN = 60
 MAX_ATTEMPTS_PER_CLIP = 3
-UNSCHEDULED_NOTE = "o YouTube publicou na hora (o horário agendado já tinha passado)"
+def unscheduled_note(platform: str) -> str:
+    label = {"youtube": "YouTube", "tiktok": "TikTok"}.get(platform, platform)
+    return f"o {label} publicou na hora (o horário agendado já tinha passado)"
+
+
+UNSCHEDULED_NOTE = unscheduled_note("youtube")
 SERIES_GAP_S = 120  # pausa entre as partes de uma série, da última para a primeira
 
 
@@ -148,9 +155,10 @@ class Scheduler:
             if getattr(p, "needs_public_url", False) and not url:
                 continue
             try:
-                r = await p.publish(job)
-                if self._check_scheduled(c, job, r, now):
-                    errors.append(UNSCHEDULED_NOTE)
+                sent = self._job_for(job, c, p)
+                r = await p.publish(sent)
+                if self._check_scheduled(c, sent, r, p):
+                    errors.append(unscheduled_note(r.platform))
                 self.db.record_publication(c.id, r.platform, r.post_id, r.url, now)
                 results.append(r)
             except Exception as e:
@@ -165,12 +173,22 @@ class Scheduler:
         return bool(results)
 
     @staticmethod
-    def _check_scheduled(c: Candidate, job: PublishJob, r, now: datetime) -> bool:
-        """True (e aviso no log) quando o YouTube não agendou o horário pedido."""
-        if (r.platform == "youtube" and job.publish_at is not None
-                and r.scheduled_at is None):
-            log.warning("clipe %s: o YouTube não confirmou o agendamento para %s",
-                        c.id, job.publish_at.isoformat())
+    def _job_for(job: PublishJob, c: Candidate, publisher) -> PublishJob:
+        """Série agendada no TikTok: se as partes saíssem no mesmo minuto a ordem no perfil
+        seria sorte. A última sai no horário pedido e cada anterior 2 min depois."""
+        if not (publisher.name == "tiktok" and getattr(publisher, "schedules", False)
+                and job.publish_at and c.series_id and c.part and c.parts):
+            return job
+        later = timedelta(seconds=SERIES_GAP_S * (c.parts - c.part))
+        return replace(job, publish_at=job.publish_at + later)
+
+    @staticmethod
+    def _check_scheduled(c: Candidate, job: PublishJob, r, publisher) -> bool:
+        """True (e aviso no log) quando quem devia agendar publicou sem agendar."""
+        can = r.platform == "youtube" or getattr(publisher, "schedules", False)
+        if can and job.publish_at is not None and r.scheduled_at is None:
+            log.warning("clipe %s: %s não confirmou o agendamento para %s",
+                        c.id, r.platform, job.publish_at.isoformat())
             return True
         return False
 
@@ -200,8 +218,9 @@ class Scheduler:
                              series_title(verdict.title, c.part, c.parts)
                              if c.series_id else verdict.title,
                              publish_at=c.publish_at)
+            job = self._job_for(job, c, pub)
             r = await pub.publish(job)
-            unscheduled = self._check_scheduled(c, job, r, now)
+            unscheduled = self._check_scheduled(c, job, r, pub)
         except Exception as e:
             others = [e2 for e2 in (c.reason or "").split("; ")
                       if e2 and not e2.startswith(f"{platform}:")]
@@ -211,13 +230,23 @@ class Scheduler:
             return f"❌ {platform}: {e}"[:500]
         self.db.record_publication(c.id, r.platform, r.post_id, r.url, now)
         rest = [e2 for e2 in (c.reason or "").split("; ")
-                if e2 and not e2.startswith(f"{platform}:") and e2 != UNSCHEDULED_NOTE]
+                if e2 and not e2.startswith(f"{platform}:")
+                and e2 != unscheduled_note(platform)]
         if unscheduled:
-            rest.append(UNSCHEDULED_NOTE)
+            rest.append(unscheduled_note(platform))
         c.reason = "; ".join(rest) or None
         self.db.update(c)
         await self._notify_status(c)
+        if r.scheduled_at:  # sem isto parece que já saiu
+            return f"🔁 {platform}: agendado para {fmt_local(r.scheduled_at)}"
         return f"🔁 {platform}: enviado {r.url or r.post_id}"
+
+    async def reschedule_post(self, platform: str, post_id: str, at: datetime | None) -> None:
+        """Muda o horário de um post já agendado na plataforma (`at` None = agora)."""
+        pub = next((p for p in self.publishers if p.name == platform), None)
+        if pub is None or not hasattr(pub, "reschedule"):
+            raise RuntimeError(f"{platform} não configurado para mudar o horário")
+        await pub.reschedule(post_id, at)
 
     async def _notify_status(self, c: Candidate) -> None:
         if self.on_status is None:

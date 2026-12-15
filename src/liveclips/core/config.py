@@ -45,6 +45,8 @@ class Settings:
     tiktok_client_key: str
     tiktok_client_secret: str
     tiktok_refresh_token: str
+    zernio_api_key: str
+    zernio_tiktok_account_id: str
     yt_mode: str
     yt_client_id: str
     yt_client_secret: str
@@ -128,10 +130,12 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         ig_user_id=s("IG_USER_ID"),
         ig_access_token=s("IG_ACCESS_TOKEN"),
         ig_graph_version=s("IG_GRAPH_VERSION", "v23.0"),
-        tiktok_mode=mode("TIKTOK_MODE", ("off", "draft", "private", "public")),
+        tiktok_mode=mode("TIKTOK_MODE", ("off", "draft", "private", "public", "zernio")),
         tiktok_client_key=s("TIKTOK_CLIENT_KEY"),
         tiktok_client_secret=s("TIKTOK_CLIENT_SECRET"),
         tiktok_refresh_token=s("TIKTOK_REFRESH_TOKEN"),
+        zernio_api_key=s("ZERNIO_API_KEY"),
+        zernio_tiktok_account_id=s("ZERNIO_TIKTOK_ACCOUNT_ID"),
         yt_mode=mode("YT_MODE"),
         yt_client_id=s("YT_CLIENT_ID"),
         yt_client_secret=s("YT_CLIENT_SECRET"),

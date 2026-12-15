@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from .models import CUTTING_REASON, Candidate, State
 from .timeutil import parse_iso, utcnow
+
+FAILED_SEND_KEEP_DAYS = 7
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS candidates (
@@ -185,13 +187,17 @@ class DB:
 
     def protected_media_ids(self) -> set[int]:
         """Clipes cujo vídeo ainda será usado (aguardando ou aprovados). Os cortes do sob
-        demanda também: o trecho baixado não pode ser baixado de novo como um clipe."""
+        demanda também: o trecho baixado não pode ser baixado de novo como um clipe.
+        E os publicados com falha numa plataforma, por uma semana: o 🔁 precisa do vídeo."""
+        week_ago = (utcnow() - timedelta(days=FAILED_SEND_KEEP_DAYS)).isoformat()
         rows = self.conn.execute(
             "SELECT id FROM candidates WHERE state IN (?,?,?) OR (source='ondemand' AND "
-            "(state IN (?,?) OR (state=? AND reason=?)))",
+            "(state IN (?,?) OR (state=? AND reason=?))) OR (state=? AND updated_at>? AND "
+            "(reason LIKE '%tiktok:%' OR reason LIKE '%youtube:%' OR reason LIKE '%instagram:%'))",
             (State.AWAITING_APPROVAL.value, State.APPROVED.value, State.RESERVE.value,
              State.DETECTED.value,
-             State.PROCESSING.value, State.FAILED.value, CUTTING_REASON),
+             State.PROCESSING.value, State.FAILED.value, CUTTING_REASON,
+             State.PUBLISHED.value, week_ago),
         ).fetchall()
         return {int(r["id"]) for r in rows}
 

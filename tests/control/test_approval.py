@@ -19,6 +19,7 @@ class FakeTransport:
         self.deleted = []
         self.records = []
         self.record_edits = []
+        self.reschedule_buttons = []
 
     async def delete_card(self, message_id):
         self.deleted.append(message_id)
@@ -28,7 +29,8 @@ class FakeTransport:
         return 2000 + len(self.records)
 
     async def edit_record(self, channel, message_id, embed, candidate_id, retry=(),
-                          delete_button=False):
+                          delete_button=False, reschedule_button=False):
+        self.reschedule_buttons.append(reschedule_button)
         self.record_edits.append((channel, message_id, embed, candidate_id, retry, delete_button))
 
     async def post(self, text, video, link, candidate_id, buttons):
