@@ -83,9 +83,9 @@ O [Zernio](https://zernio.com) é um serviço de terceiro que publica no TikTok 
 conta, e os vídeos passam pelos servidores dele. Teste antes com uma conta secundária.
 
 1. Crie a conta no Zernio e ligue o **login em duas etapas**.
-2. Conecte o TikTok no painel. Por padrão ele pede todas as permissões; para recusar mensagens,
-   comentários e métricas, conecte
-   [pela API com `scopes=posting`](https://docs.zernio.com/guides/connecting-accounts).
+2. Conecte o TikTok no painel. **Conectando pelo painel, o Zernio recebe todas as permissões,
+   inclusive mensagens e comentários.** Recusá-las só é possível iniciando a conexão pela API, com o
+   parâmetro `scopes` ([documentação deles](https://docs.zernio.com/guides/connecting-accounts)).
 3. Crie uma chave de API e coloque no `.env`:
    ```
    TIKTOK_MODE=zernio
