@@ -601,14 +601,15 @@ class DiscardModal(discord.ui.Modal, title="Descartar clipe"):
 
 
 class ApproveModal(discord.ui.Modal, title="Aprovar clipe"):
-    """Horário opcional: o YouTube agenda; as outras plataformas saem na hora."""
+    """Horário opcional: YouTube e TikTok (Zernio) agendam; as outras saem na hora."""
 
     def __init__(self, desk: ApprovalDesk, candidate_id: int):
         super().__init__(timeout=600)
         self.desk = desk
         self.candidate_id = candidate_id
+        label = getattr(desk, "schedule_label", lambda: "YouTube")()
         self.when = discord.ui.TextInput(
-            label="Horário no YouTube (vazio = agora)",
+            label=f"Horário no {label} (vazio = agora)",
             placeholder="ex.: 21:30 · amanhã 18:00 · 12/12 18:00",
             max_length=40, required=False)
         self.add_item(self.when)

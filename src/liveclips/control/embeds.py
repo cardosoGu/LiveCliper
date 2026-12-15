@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from ..core.timeutil import parse_iso
+from .schedule import fmt_local
 
 BLUE, GREEN, RED, YELLOW, GRAY = 0x3498DB, 0x2ECC71, 0xE74C3C, 0xF1C40F, 0x95A5A6
 LEVEL_COLOR = {"info": BLUE, "ok": GREEN, "error": RED, "warn": YELLOW, "off": GRAY}
@@ -74,6 +75,10 @@ def published_embed(c, verdict, results, errors, credit: str) -> EmbedData:
         label = LABEL.get(r.platform, r.platform)
         if r.url:
             value = f"[abrir]({r.url})\n{r.url}"
+        elif r.scheduled_at is not None:
+            value = f"🕒 agendado para {fmt_local(r.scheduled_at)}"
+        elif r.post_id.startswith("zernio:"):
+            value = "✅ enviado pelo Zernio (o link aparece no perfil)"
         elif r.platform == "tiktok":
             value = "📥 na caixa de entrada do app"
         else:
