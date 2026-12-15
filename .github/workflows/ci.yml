@@ -1,0 +1,35 @@
+name: Testes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Mesma base e mesmos pacotes do Dockerfile, para os testes de ffmpeg também rodarem.
+    container: python:3.12-slim
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: ffmpeg e fontes
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core fonts-montserrat ca-certificates
+
+      - name: Dependências
+        run: |
+          pip install --no-cache-dir uv
+          uv sync --locked
+
+      - name: Testes
+        run: uv run pytest -q

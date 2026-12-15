@@ -1,0 +1,36 @@
+name: Bug
+description: Algo não funciona como deveria
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        **Apague tokens, chaves e cookies** antes de colar qualquer log ou configuração
+        (URLs do Instagram podem conter o token).
+  - type: textarea
+    id: problema
+    attributes:
+      label: O que aconteceu
+      description: E o que você esperava que acontecesse.
+    validations:
+      required: true
+  - type: textarea
+    id: passos
+    attributes:
+      label: Como reproduzir
+      placeholder: |
+        1. Colei o link ... no #gerar-clipes
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Saída de `docker compose logs app`, sem segredos.
+      render: shell
+  - type: input
+    id: ambiente
+    attributes:
+      label: Ambiente
+      placeholder: Windows 11, Docker Desktop, commit abc1234
