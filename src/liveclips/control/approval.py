@@ -298,7 +298,7 @@ class ApprovalDesk:
         c = self.db.get(candidate_id)
         if c is None or c.state is not State.AWAITING_APPROVAL:
             return "Esse clipe não está mais aguardando aprovação."
-        title, caption = title.strip(), caption.strip()
+        title, caption = title.strip().upper(), caption.strip()
         if not title:
             return "O título não pode ficar vazio."
         olds: list[tuple[int, int]] = []

@@ -136,6 +136,18 @@ class DB:
         c.id = cur.lastrowid
         return c.id
 
+    def recent_ai_json(self, channel: str, limit: int) -> list[str]:
+        """Avaliações dos últimos cortes do canal que passaram pela IA, do mais novo ao mais
+        antigo. Partes 2+ ficam de fora: o título delas é o recap."""
+        states = (State.RESERVE, State.AWAITING_APPROVAL, State.APPROVED, State.PUBLISHED,
+                  State.DELETED, State.DISCARDED)
+        rows = self.conn.execute(
+            "SELECT ai_json FROM candidates WHERE channel=? AND ai_json IS NOT NULL"
+            f" AND COALESCE(part, 1)=1 AND state IN ({','.join('?' * len(states))})"
+            " ORDER BY id DESC LIMIT ?",
+            (channel, *(s.value for s in states), limit)).fetchall()
+        return [r["ai_json"] for r in rows]
+
     def get(self, cid: int) -> Candidate | None:
         row = self.conn.execute("SELECT * FROM candidates WHERE id=?", (cid,)).fetchone()
         return _from_row(row) if row else None

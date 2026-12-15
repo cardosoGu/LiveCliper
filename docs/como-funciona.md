@@ -21,7 +21,9 @@ ou só as últimas horas. Para pegar o que veio depois numa live, mande o link d
 4. **Ajusta o corte**: o Gemini ouve o trecho, e as bordas caem em frase ou pausa, sem cortar
    palavra. Cada corte tem de 15 a 60 s; uma história maior pode virar **série de 2 partes**.
 5. **Avalia em vídeo** (Gemini): nota de 0 a 10, segurança, título, legenda, hashtags e
-   enquadramento.
+   enquadramento. O título conta o que acontece no corte (quem, fazendo o quê), em CAIXA ALTA, e
+   a IA vê os últimos 15 títulos do canal para não repetir. O que você digita no **✏️ Editar**
+   também vai para maiúsculas.
 6. **Monta o vertical** 1080×1920, com legenda palavra a palavra e uma faixa vermelha com o
    título:
    - **com tela** (jogo, vídeo, live pix): webcam em cima e tela embaixo, ou tela cheia; a faixa

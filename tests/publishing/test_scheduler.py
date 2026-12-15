@@ -416,8 +416,8 @@ async def test_series_part_without_recap_gets_continuation_title(db, tmp_path):
     tk = Pub("tiktok")
     s = _series_scheduler(db, [tk], cs[0].created_at + timedelta(minutes=5), [])
     await s.tick()
-    assert tk.jobs[0].caption.split("\n")[0] == "(2/2) continuação"
-    assert tk.jobs[0].title == "(2/2) continuação"
+    assert tk.jobs[0].caption.split("\n")[0] == "(2/2) CONTINUAÇÃO"
+    assert tk.jobs[0].title == "(2/2) CONTINUAÇÃO"
     assert tk.jobs[1].title == "(1/2) t"
 
 

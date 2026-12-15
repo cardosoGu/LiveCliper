@@ -51,11 +51,13 @@ safe = false se houver QUALQUER um destes:
 Zoação do chat, de doação/live pix, da IA ou de outro streamer, e a reação do streamer a isso, é o conteúdo e NÃO torna o clipe inseguro, a menos que caia em outro item da lista.
 Violência e crimes DENTRO de jogos (GTA, FPS etc.) são normais e não tornam o clipe inseguro.
 
-title: gancho curto que aparece grande sobre a imagem nos primeiros 5 segundos. Escreva como um amigo mandando o clipe no grupo, em português informal de internet (gíria leve, tom Gen Z): a emoção do protagonista ou a pergunta que dá vontade de ver o resto.
-- Use o nome do streamer quando ele é o centro (ex.: "ELE NÃO AGUENTOU").
-- Bons: "O CHAT NÃO PERDOOU", "ELE SE DEU MAL KKK", "CABOU A PACIÊNCIA DELE", "A IA TOCOU O TERROR", "ESPERA O FINAL...".
-- Ruins, NÃO use: "A REAÇÃO DELE AO VÍDEO", "O MOMENTO EM QUE...", "O STREAMER FAZ...": nada que narre a cena como um documentário.
-- No máximo ~30 caracteres (cabe em 2 linhas curtas), sem emoji, sem mentir sobre o conteúdo e sem entregar o desfecho.
+title: a frase que aparece grande sobre a imagem no começo do clipe e abre a legenda. CONTE O QUE ESTÁ ACONTECENDO, como uma pessoa contando pra um amigo: quem, fazendo o quê, com quem ou por quê.
+- Sempre em CAIXA ALTA.
+- Use os nomes (do streamer, da IA, do jogo) em vez de "ELE" e "A IA" quando aparecem no vídeo, na fala ou no contexto do canal.
+- Teste: se o título serve em outro clipe do mesmo streamer, está errado. Nada de só emoção ou frase genérica ("ELE SURTOU COM A IA", "A IA NÃO PERDOOU", "ELE SE DEU MAL").
+- No jeito destes, escritos pelo admin (os colchetes viram o nome real; copie o jeito, não as palavras): "[STREAMER] COLOCANDO AS IAS PARA DISCUTIR KKK", "[NOME DA IA] MANDANDO LIVEPIX TOMAR NO C# KKK".
+- Português de internet; "KKK" no fim quando for engraçado; palavrão sempre censurado (como "C#").
+- No máximo 50 caracteres, sem emoji e sem mentir sobre o conteúdo.
 caption: 1 a 2 frases curtas em PT-BR na voz de quem viu o clipe e riu (não descreva o vídeo como notícia), no máximo 2 emojis. Ex.: "ele não tava preparado pra isso 😭".
 hashtags: 3 a 6 sobre o ASSUNTO do clipe (jogo, categoria, tema). NÃO use hashtag de plataforma (#twitch, #youtube, #kick, #tiktok), nem o nome ou @ do canal, nem uma categoria que não é a do clipe (#JustChatting só se for Just Chatting), nem marca ou produto que não aparece no clipe.
 Quem fala: não invente quem disse o quê no título e na legenda. Use um nome só se ele aparece no vídeo, na fala ou no contexto do canal; na dúvida escreva "a IA", "o chat", "o convidado" ou "um doador".

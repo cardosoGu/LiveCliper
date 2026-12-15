@@ -108,12 +108,13 @@ def parse_verdict(text: str) -> Verdict:
     tags = [h.strip() for h in v.hashtags if h.strip()]
     tags = [h if h.startswith("#") else f"#{h}" for h in tags]
     v.hashtags = [h for h in tags if h.lower() not in PLATFORM_TAGS][:8]
+    v.title = v.title.strip().upper()
     v.facecam = valid_facecam(v.facecam)
     v.subject = valid_subject(v.subject)
     if v.layout not in ("game", "podcast"):
         v.layout = "game"
     if v.series_recap is not None:
-        v.series_recap = v.series_recap.strip() or None
+        v.series_recap = v.series_recap.strip().upper() or None
     return v
 
 

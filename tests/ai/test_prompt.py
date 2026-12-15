@@ -22,11 +22,11 @@ def test_new_safety_rules():
     assert "deficiência" in SYSTEM_PROMPT
 
 
-def test_title_and_caption_ask_for_gen_z_voice_with_good_and_bad_examples():
-    assert "Gen Z" in SYSTEM_PROMPT
-    assert "O CHAT NÃO PERDOOU" in SYSTEM_PROMPT       # exemplo bom
-    assert "A REAÇÃO DELE" in SYSTEM_PROMPT             # exemplo ruim, proibido
-    assert "~35 caracteres" not in SYSTEM_PROMPT       # limite antigo
+def test_title_tells_the_scene_with_names_in_caps():
+    assert "CONTE O QUE ESTÁ ACONTECENDO" in SYSTEM_PROMPT
+    assert "[STREAMER] COLOCANDO AS IAS" in SYSTEM_PROMPT   # no jeito do admin
+    assert "serve em outro clipe" in SYSTEM_PROMPT          # nada de título genérico
+    assert "O CHAT NÃO PERDOOU" not in SYSTEM_PROMPT        # exemplo antigo, a IA copiava
 
 
 def test_prompt_explains_screen_relevant():

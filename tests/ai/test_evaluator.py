@@ -6,6 +6,8 @@ import pytest
 from liveclips.core.config import load_settings
 from liveclips.ai.evaluator import AIUnavailable, Evaluator
 from liveclips.ai.verdict import VerdictError, parse_verdict
+from liveclips.core.models import State
+from factories import make_candidate
 
 GOOD = json.dumps({"score": 8.5, "safe": True, "reason": "caos", "title": "Explodiu tudo",
                    "caption": "olha isso 😂", "hashtags": ["GTA6", "#gtarp"]})
@@ -158,11 +160,29 @@ def test_schema_requires_nullable_facecam():
     assert types == ["object", "null"]
 
 
-def test_prompt_asks_for_facecam_and_short_hook():
+def test_prompt_asks_for_facecam_and_descriptive_title():
     from liveclips.ai.prompt import SYSTEM_PROMPT
 
     assert "facecam" in SYSTEM_PROMPT and "null" in SYSTEM_PROMPT
-    assert "30 caracteres" in SYSTEM_PROMPT and "pergunta" in SYSTEM_PROMPT
+    assert "50 caracteres" in SYSTEM_PROMPT and "CAIXA ALTA" in SYSTEM_PROMPT
+
+
+def test_parse_verdict_uppercases_title_and_recap():
+    v = parse_verdict(json.dumps({**json.loads(GOOD), "title": " El Gato puto kkk ",
+                                  "series_recap": "a história continua"}))
+    assert v.title == "EL GATO PUTO KKK" and v.series_recap == "A HISTÓRIA CONTINUA"
+
+
+async def test_evaluator_shows_recent_titles_of_the_channel(db):
+    db.insert_candidate(make_candidate(channel="elgato", state=State.PUBLISHED, ai_json=GOOD))
+    seen = []
+
+    async def gemini(path, prompt):
+        seen.append(prompt)
+        return GOOD
+
+    await Evaluator(cfg(), db, gemini).evaluate(VIDEO, {"channel": "elgato"})
+    assert "TÍTULOS JÁ USADOS" in seen[0] and "Explodiu tudo" in seen[0]
 
 
 async def test_invalid_json_is_not_unavailable(db):

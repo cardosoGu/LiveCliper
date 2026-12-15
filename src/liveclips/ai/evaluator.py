@@ -11,7 +11,7 @@ from ..core.db import DB
 from .gemini import gemini_evaluate
 from .prompt import build_prompt
 from .streamers import streamer_block
-from .taste import taste_block
+from .taste import taste_block, titles_block
 from .verdict import Verdict, parse_verdict
 
 log = logging.getLogger(__name__)
@@ -39,7 +39,8 @@ class Evaluator:
             raise AIUnavailable("nenhuma chave do Gemini configurada")
         # o crédito (channel) pode ser só "youtube.com"; o nome do canal ainda acha o cadastro
         context = streamer_block(self.db, meta.get("channel"), meta.get("channel_name"))
-        prompt = build_prompt(meta, taste_block(self.db), context)
+        blocks = (taste_block(self.db), titles_block(self.db, meta.get("channel")))
+        prompt = build_prompt(meta, "\n\n".join(b for b in blocks if b), context)
         try:
             raw = await self.gemini_fn(video_path, prompt)
         except Exception as e:  # cota, rede, sobrecarga: vale tentar de novo mais tarde

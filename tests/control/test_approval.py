@@ -142,7 +142,7 @@ async def test_edit_rerenders_with_new_title(db, tmp_path):
     desk, t, _ = make_desk(db, tmp_path)
     c = awaiting(db)
     await desk.tick()
-    msg = await desk.edit(c.id, "  CAIU DE NOVO?  ", "nova legenda")
+    msg = await desk.edit(c.id, "  caiu de novo?  ", "nova legenda")
     assert "Salvo" in msg
     got = db.get(c.id)
     assert Verdict.model_validate_json(got.ai_json).title == "CAIU DE NOVO?"

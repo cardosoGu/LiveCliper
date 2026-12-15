@@ -5,11 +5,11 @@ from ..core.credits import credit_text
 
 
 def series_title(title: str, part: int | None, parts: int | None) -> str:
-    """Título de uma parte de série; "PARTE n" (sem recap) vira "continuação"."""
+    """Título de uma parte de série; "PARTE n" (sem recap) vira "CONTINUAÇÃO"."""
     if not (part and parts):
         return title
     if title.startswith("PARTE "):
-        title = "continuação"
+        title = "CONTINUAÇÃO"
     return f"({part}/{parts}) {title}"
 
 
