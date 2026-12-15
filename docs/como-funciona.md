@@ -48,7 +48,8 @@ indisponíveis, o pedido espera e segue sozinho.
 
 - Aprovados vão para o `#aprovados`, onde aparecem os links publicados e o botão **🗑️ Apagar post**.
 - Descartados vão para o `#reprovados`, com o motivo.
-- Se uma plataforma falhar, aparece **🔁** para reenviar só para ela.
+- Se uma plataforma falhar, aparece **🔁** para reenviar só para ela. O vídeo fica guardado por 7 dias
+  para isso.
 - Numa série, um card vale para as duas partes. A última é publicada primeiro.
 
 O horário de agendamento usa o fuso de São Paulo e aceita, por exemplo, `21:30`, `amanhã 18:00` ou
