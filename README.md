@@ -31,8 +31,8 @@ Link do vídeo/live no #gerar-clipes
 2. Acompanhe o progresso na thread **"Cortes #N"**, onde também há o botão **🛑 Cancelar**. Ao
    terminar, a thread é apagada e o resumo fica no cartão do `#jobs`.
 3. Decida cada corte que chegar no `#para-aprovar`:
-   - **✅ Aprovar**: entra na fila e sai nas plataformas ligadas. Com o YouTube em modo `public`,
-     também dá para informar um horário para agendar o Shorts;
+   - **✅ Aprovar**: entra na fila e sai nas plataformas ligadas. Dá para informar um horário e
+     agendar o Shorts (YouTube em modo `public`) e o TikTok (modo `zernio`);
    - **✏️ Editar**: troca o título e a legenda, e o vídeo é refeito;
    - **❌ Descartar**: pergunta o motivo (opcional).
 
